@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #e2e8f0; margin: 0; padding: 24px; }
+  .container { max-width: 640px; margin: 0 auto; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); }
+  .header { background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 100%); padding: 24px; border-bottom: 1px solid #312e81; }
+  .badge-resolved { display: inline-block; background-color: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 10px; border-radius: 9999px; }
+  .title { margin: 12px 0 4px 0; font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; }
+  .subtitle { margin: 0; font-size: 13px; color: #94a3b8; }
+  .body { padding: 24px; }
+  .grid { display: table; width: 100%; table-layout: fixed; margin-bottom: 20px; }
+  .grid-cell { display: table-cell; padding: 12px; background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; vertical-align: top; width: 50%; }
+  .grid-cell-label { font-size: 10px; text-transform: uppercase; color: #94a3b8; font-weight: 700; letter-spacing: 0.05em; }
+  .grid-cell-val { font-size: 16px; font-weight: 800; color: #f8fafc; margin-top: 4px; font-family: monospace; }
+  .card { background-color: #131d31; border: 1px solid #1e293b; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .card-title { font-size: 12px; font-weight: 700; color: #818cf8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+  .code-box { background-color: #030712; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5; color: #cbd5e1; overflow-x: auto; white-space: pre-wrap; }
+  .btn { display: inline-block; background-color: #4f46e5; color: #ffffff !important; text-decoration: none; font-weight: 600; font-size: 13px; padding: 10px 20px; border-radius: 6px; }
+  .footer { padding: 16px 24px; background-color: #0b0f19; border-top: 1px solid #1e293b; font-size: 11px; color: #64748b; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <span class="badge-resolved">✓ Auto-Healed &amp; Verified</span>
+      <h1 class="title">SentinelRCA Incident Resolution Report</h1>
+      <p class="subtitle">Autonomous AI SRE closed-loop remediation completed successfully.</p>
+    </div>
+    <div class="body">
+      <div class="grid">
+        <div class="grid-cell" style="margin-right: 8px;">
+          <div class="grid-cell-label">Incident ID</div>
+          <div class="grid-cell-val">AUTO-INC-1794663588</div>
+        </div>
+        <div class="grid-cell">
+          <div class="grid-cell-label">Resolution MTTR</div>
+          <div class="grid-cell-val" style="color: #34d399;">9.3s</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Root Cause Diagnosis (AST Analysis)</div>
+        <p style="margin: 0; font-size: 13px; color: #f1f5f9; line-height: 1.5;">NameError: Missing 1 required definitions in backend/server.py: &#x27;import logging&#x27; on line 7.</p>
+        <p style="margin: 8px 0 0 0; font-size: 11px; color: #94a3b8; font-family: monospace;">Location: backend/server.py:7</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Culprit Commit Blame (Git Investigation)</div>
+        <table style="width: 100%; font-size: 12px; color: #cbd5e1;">
+          <tr><td style="color: #64748b; width: 80px;">Author:</td><td style="font-weight: 600;">Operator &lt;operator@local&gt;</td></tr>
+          <tr><td style="color: #64748b;">Commit:</td><td style="font-family: monospace; color: #a5b4fc;">7b83d10</td></tr>
+          <tr><td style="color: #64748b;">Message:</td><td>code change in backend/server.py</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Remediation Patch (Validated in Pytest Sandbox)</div>
+        <div class="code-box">--- a/server.py
++++ b/server.py
+@@ -4,7 +4,7 @@
+ import types
+ import json
+ import pickle
+-# import logging
++import logging
+ from typing import Optional, List
+ import pandas as pd
+ import uuid
+</div>
+        <p style="margin: 8px 0 0 0; font-size: 11px; color: #34d399;">✓ Pytest Verification: 4/4 Pytest Tests Passed</p>
+        <p style="margin: 4px 0 0 0; font-size: 11px; color: #94a3b8;">Git Branch: <code>sentinel/auto-heal-auto-inc-1794663588</code></p>
+      </div>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <a href="http://localhost:5173" class="btn">Open SentinelRCA Mission Control →</a>
+      </div>
+    </div>
+    <div class="footer">
+      Autonomous SRE Alert dispatched to <strong>rskothawade02@gmail.com</strong> • SentinelRCA 2.0 Real-Time Diagnostic Engine
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,1162 @@
+{
+  "directed": true,
+  "multigraph": false,
+  "graph": {},
+  "nodes": [
+    {
+      "node_id": "target-postgres",
+      "label": "target-postgres",
+      "node_type": "database",
+      "container_name": "target-postgres",
+      "ports": [
+        "5432:5432"
+      ],
+      "status": "healthy",
+      "id": "target-postgres"
+    },
+    {
+      "node_id": "target-redis",
+      "label": "target-redis",
+      "node_type": "cache",
+      "container_name": "target-redis",
+      "ports": [
+        "6379:6379"
+      ],
+      "status": "healthy",
+      "id": "target-redis"
+    },
+    {
+      "node_id": "target-backend",
+      "label": "target-backend",
+      "node_type": "app",
+      "container_name": "target-backend",
+      "ports": [
+        "8000:8000"
+      ],
+      "status": "healthy",
+      "id": "target-backend"
+    },
+    {
+      "node_id": "target-frontend",
+      "label": "target-frontend",
+      "node_type": "app",
+      "container_name": "target-frontend",
+      "ports": [
+        "8501:8501"
+      ],
+      "status": "healthy",
+      "id": "target-frontend"
+    },
+    {
+      "node_id": "endpoint:GET /health",
+      "label": "GET /health",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/health",
+      "status": "healthy",
+      "id": "endpoint:GET /health"
+    },
+    {
+      "node_id": "fn:backend/main.py:health_check",
+      "label": "health_check()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "178-186",
+      "status": "healthy",
+      "id": "fn:backend/main.py:health_check"
+    },
+    {
+      "node_id": "endpoint:GET /products",
+      "label": "GET /products",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/products",
+      "status": "healthy",
+      "id": "endpoint:GET /products"
+    },
+    {
+      "node_id": "fn:backend/main.py:get_products",
+      "label": "get_products()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "190-229",
+      "status": "healthy",
+      "id": "fn:backend/main.py:get_products"
+    },
+    {
+      "node_id": "endpoint:POST /orders",
+      "label": "POST /orders",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/orders",
+      "status": "healthy",
+      "id": "endpoint:POST /orders"
+    },
+    {
+      "node_id": "fn:backend/main.py:create_order",
+      "label": "create_order()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "233-337",
+      "status": "healthy",
+      "id": "fn:backend/main.py:create_order"
+    },
+    {
+      "node_id": "endpoint:POST /chaos/db-pool-exhaust",
+      "label": "POST /chaos/db-pool-exhaust",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/chaos/db-pool-exhaust",
+      "status": "healthy",
+      "id": "endpoint:POST /chaos/db-pool-exhaust"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_chaos_db_pool",
+      "label": "endpoint_chaos_db_pool()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "342-347",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_chaos_db_pool"
+    },
+    {
+      "node_id": "endpoint:POST /chaos/redis-corrupt",
+      "label": "POST /chaos/redis-corrupt",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/chaos/redis-corrupt",
+      "status": "healthy",
+      "id": "endpoint:POST /chaos/redis-corrupt"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_chaos_redis_corrupt",
+      "label": "endpoint_chaos_redis_corrupt()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "351-356",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_chaos_redis_corrupt"
+    },
+    {
+      "node_id": "endpoint:POST /chaos/bad-config",
+      "label": "POST /chaos/bad-config",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/chaos/bad-config",
+      "status": "healthy",
+      "id": "endpoint:POST /chaos/bad-config"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_chaos_bad_config",
+      "label": "endpoint_chaos_bad_config()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "360-365",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_chaos_bad_config"
+    },
+    {
+      "node_id": "endpoint:POST /admin/reset-db-pool",
+      "label": "POST /admin/reset-db-pool",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/reset-db-pool",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/reset-db-pool"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_reset_db_pool",
+      "label": "endpoint_reset_db_pool()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "370-381",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_reset_db_pool"
+    },
+    {
+      "node_id": "endpoint:POST /admin/reset-config",
+      "label": "POST /admin/reset-config",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/reset-config",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/reset-config"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_reset_config",
+      "label": "endpoint_reset_config()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "385-388",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_reset_config"
+    },
+    {
+      "node_id": "endpoint:POST /admin/flush-cache",
+      "label": "POST /admin/flush-cache",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/flush-cache",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/flush-cache"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_flush_cache",
+      "label": "endpoint_flush_cache()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "392-397",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_flush_cache"
+    },
+    {
+      "node_id": "endpoint:POST /admin/failover-gateway",
+      "label": "POST /admin/failover-gateway",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/failover-gateway",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/failover-gateway"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_failover_gateway",
+      "label": "endpoint_failover_gateway()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "401-406",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_failover_gateway"
+    },
+    {
+      "node_id": "endpoint:POST /admin/recycle-workers",
+      "label": "POST /admin/recycle-workers",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/recycle-workers",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/recycle-workers"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_recycle_workers",
+      "label": "endpoint_recycle_workers()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "410-418",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_recycle_workers"
+    },
+    {
+      "node_id": "endpoint:POST /admin/reset-all",
+      "label": "POST /admin/reset-all",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/admin/reset-all",
+      "status": "healthy",
+      "id": "endpoint:POST /admin/reset-all"
+    },
+    {
+      "node_id": "fn:backend/main.py:endpoint_reset_all",
+      "label": "endpoint_reset_all()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "422-425",
+      "status": "healthy",
+      "id": "fn:backend/main.py:endpoint_reset_all"
+    },
+    {
+      "node_id": "endpoint:GET /apps",
+      "label": "GET /apps",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/apps",
+      "status": "healthy",
+      "id": "endpoint:GET /apps"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:list_onboarded_apps",
+      "label": "list_onboarded_apps()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "67-70",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:list_onboarded_apps"
+    },
+    {
+      "node_id": "endpoint:POST /switch-app",
+      "label": "POST /switch-app",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/switch-app",
+      "status": "healthy",
+      "id": "endpoint:POST /switch-app"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:switch_active_application",
+      "label": "switch_active_application()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "74-80",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:switch_active_application"
+    },
+    {
+      "node_id": "endpoint:POST /onboard",
+      "label": "POST /onboard",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/onboard",
+      "status": "healthy",
+      "id": "endpoint:POST /onboard"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:onboard_new_client_app",
+      "label": "onboard_new_client_app()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "84-122",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:onboard_new_client_app"
+    },
+    {
+      "node_id": "endpoint:GET /status",
+      "label": "GET /status",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/status",
+      "status": "healthy",
+      "id": "endpoint:GET /status"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:get_sre_status",
+      "label": "get_sre_status()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "126-150",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:get_sre_status"
+    },
+    {
+      "node_id": "endpoint:POST /toggle-mode",
+      "label": "POST /toggle-mode",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/toggle-mode",
+      "status": "healthy",
+      "id": "endpoint:POST /toggle-mode"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:toggle_autonomous_mode",
+      "label": "toggle_autonomous_mode()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "154-156",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:toggle_autonomous_mode"
+    },
+    {
+      "node_id": "endpoint:GET /latest-incident",
+      "label": "GET /latest-incident",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/latest-incident",
+      "status": "healthy",
+      "id": "endpoint:GET /latest-incident"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:get_latest_incident",
+      "label": "get_latest_incident()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "160-163",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:get_latest_incident"
+    },
+    {
+      "node_id": "endpoint:GET /history",
+      "label": "GET /history",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/history",
+      "status": "healthy",
+      "id": "endpoint:GET /history"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:get_incident_history",
+      "label": "get_incident_history()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "167-170",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:get_incident_history"
+    },
+    {
+      "node_id": "endpoint:GET /blueprint",
+      "label": "GET /blueprint",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/blueprint",
+      "status": "healthy",
+      "id": "endpoint:GET /blueprint"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:get_system_blueprint",
+      "label": "get_system_blueprint()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "174-180",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:get_system_blueprint"
+    },
+    {
+      "node_id": "endpoint:GET /telemetry",
+      "label": "GET /telemetry",
+      "node_type": "endpoint",
+      "method": "GET",
+      "path": "/telemetry",
+      "status": "healthy",
+      "id": "endpoint:GET /telemetry"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:get_telemetry_snapshot",
+      "label": "get_telemetry_snapshot()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "184-198",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:get_telemetry_snapshot"
+    },
+    {
+      "node_id": "endpoint:POST /chaos/{scenario}",
+      "label": "POST /chaos/{scenario}",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/chaos/{scenario}",
+      "status": "healthy",
+      "id": "endpoint:POST /chaos/{scenario}"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:trigger_chaos_with_immediate_signal",
+      "label": "trigger_chaos_with_immediate_signal()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "202-280",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:trigger_chaos_with_immediate_signal"
+    },
+    {
+      "node_id": "endpoint:POST /reset-baseline",
+      "label": "POST /reset-baseline",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/reset-baseline",
+      "status": "healthy",
+      "id": "endpoint:POST /reset-baseline"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:reset_all_to_baseline",
+      "label": "reset_all_to_baseline()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "284-288",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:reset_all_to_baseline"
+    },
+    {
+      "node_id": "endpoint:POST /approve",
+      "label": "POST /approve",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/approve",
+      "status": "healthy",
+      "id": "endpoint:POST /approve"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:approve_remediation_action",
+      "label": "approve_remediation_action()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "292-295",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:approve_remediation_action"
+    },
+    {
+      "node_id": "endpoint:POST /reject",
+      "label": "POST /reject",
+      "node_type": "endpoint",
+      "method": "POST",
+      "path": "/reject",
+      "status": "healthy",
+      "id": "endpoint:POST /reject"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:reject_remediation_action",
+      "label": "reject_remediation_action()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "299-302",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:reject_remediation_action"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:get_current_config",
+      "label": "get_current_config()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "27-29",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:get_current_config"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:inject_db_pool_exhaustion",
+      "label": "inject_db_pool_exhaustion()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "32-61",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:inject_db_pool_exhaustion"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:inject_redis_corruption",
+      "label": "inject_redis_corruption()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "64-78",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:inject_redis_corruption"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:inject_bad_config",
+      "label": "inject_bad_config()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "81-97",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:inject_bad_config"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:inject_payment_outage",
+      "label": "inject_payment_outage()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "100-111",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:inject_payment_outage"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:inject_memory_pressure",
+      "label": "inject_memory_pressure()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "114-129",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:inject_memory_pressure"
+    },
+    {
+      "node_id": "fn:backend/chaos.py:reset_all_chaos",
+      "label": "reset_all_chaos()",
+      "node_type": "function",
+      "file_path": "backend/chaos.py",
+      "lines": "132-163",
+      "status": "healthy",
+      "id": "fn:backend/chaos.py:reset_all_chaos"
+    },
+    {
+      "node_id": "fn:backend/database.py:init_db_and_seed",
+      "label": "init_db_and_seed()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "102-120",
+      "status": "healthy",
+      "id": "fn:backend/database.py:init_db_and_seed"
+    },
+    {
+      "node_id": "fn:backend/database.py:get_db",
+      "label": "get_db()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "130-136",
+      "status": "healthy",
+      "id": "fn:backend/database.py:get_db"
+    },
+    {
+      "node_id": "fn:backend/database.py:reset_db_pool",
+      "label": "reset_db_pool()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "139-144",
+      "status": "healthy",
+      "id": "fn:backend/database.py:reset_db_pool"
+    },
+    {
+      "node_id": "fn:backend/database.py:flush_redis_cache",
+      "label": "flush_redis_cache()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "147-151",
+      "status": "healthy",
+      "id": "fn:backend/database.py:flush_redis_cache"
+    },
+    {
+      "node_id": "fn:backend/database.py:__init__",
+      "label": "__init__()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "78-79",
+      "status": "healthy",
+      "id": "fn:backend/database.py:__init__"
+    },
+    {
+      "node_id": "fn:backend/database.py:get",
+      "label": "get()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "81-82",
+      "status": "healthy",
+      "id": "fn:backend/database.py:get"
+    },
+    {
+      "node_id": "fn:backend/database.py:set",
+      "label": "set()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "84-86",
+      "status": "healthy",
+      "id": "fn:backend/database.py:set"
+    },
+    {
+      "node_id": "fn:backend/database.py:setex",
+      "label": "setex()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "88-90",
+      "status": "healthy",
+      "id": "fn:backend/database.py:setex"
+    },
+    {
+      "node_id": "fn:backend/database.py:flushdb",
+      "label": "flushdb()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "92-94",
+      "status": "healthy",
+      "id": "fn:backend/database.py:flushdb"
+    },
+    {
+      "node_id": "fn:backend/database.py:ping",
+      "label": "ping()",
+      "node_type": "function",
+      "file_path": "backend/database.py",
+      "lines": "96-97",
+      "status": "healthy",
+      "id": "fn:backend/database.py:ping"
+    },
+    {
+      "node_id": "fn:backend/main.py:log_structured",
+      "label": "log_structured()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "46-64",
+      "status": "healthy",
+      "id": "fn:backend/main.py:log_structured"
+    },
+    {
+      "node_id": "fn:backend/main.py:lifespan",
+      "label": "lifespan()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "68-73",
+      "status": "healthy",
+      "id": "fn:backend/main.py:lifespan"
+    },
+    {
+      "node_id": "fn:backend/main.py:_ambient_noise_worker",
+      "label": "_ambient_noise_worker()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "105-118",
+      "status": "healthy",
+      "id": "fn:backend/main.py:_ambient_noise_worker"
+    },
+    {
+      "node_id": "fn:backend/main.py:distributed_tracing_middleware",
+      "label": "distributed_tracing_middleware()",
+      "node_type": "function",
+      "file_path": "backend/main.py",
+      "lines": "125-167",
+      "status": "healthy",
+      "id": "fn:backend/main.py:distributed_tracing_middleware"
+    },
+    {
+      "node_id": "fn:backend/sre_routes.py:_burst",
+      "label": "_burst()",
+      "node_type": "function",
+      "file_path": "backend/sre_routes.py",
+      "lines": "221-227",
+      "status": "healthy",
+      "id": "fn:backend/sre_routes.py:_burst"
+    },
+    {
+      "node_id": "fn:frontend/app.py:log_frontend",
+      "label": "log_frontend()",
+      "node_type": "function",
+      "file_path": "frontend/app.py",
+      "lines": "32-48",
+      "status": "healthy",
+      "id": "fn:frontend/app.py:log_frontend"
+    },
+    {
+      "node_id": "fn:frontend/app.py:get_backend_health",
+      "label": "get_backend_health()",
+      "node_type": "function",
+      "file_path": "frontend/app.py",
+      "lines": "74-83",
+      "status": "healthy",
+      "id": "fn:frontend/app.py:get_backend_health"
+    },
+    {
+      "node_id": "fn:frontend/app.py:fetch_products",
+      "label": "fetch_products()",
+      "node_type": "function",
+      "file_path": "frontend/app.py",
+      "lines": "86-101",
+      "status": "healthy",
+      "id": "fn:frontend/app.py:fetch_products"
+    },
+    {
+      "node_id": "fn:frontend/app.py:place_order",
+      "label": "place_order()",
+      "node_type": "function",
+      "file_path": "frontend/app.py",
+      "lines": "104-125",
+      "status": "healthy",
+      "id": "fn:frontend/app.py:place_order"
+    }
+  ],
+  "edges": [
+    {
+      "relation": "DEPENDS_ON",
+      "source": "target-backend",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "DEPENDS_ON",
+      "source": "target-backend",
+      "target": "target-redis"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /health"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /products"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /orders"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /chaos/db-pool-exhaust"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /chaos/redis-corrupt"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /chaos/bad-config"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/reset-db-pool"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/reset-config"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/flush-cache"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/failover-gateway"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/recycle-workers"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /admin/reset-all"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /apps"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /switch-app"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /onboard"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /status"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /toggle-mode"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /latest-incident"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /history"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /blueprint"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:GET /telemetry"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /chaos/{scenario}"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /reset-baseline"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /approve"
+    },
+    {
+      "relation": "EXPOSES",
+      "source": "target-backend",
+      "target": "endpoint:POST /reject"
+    },
+    {
+      "relation": "DEPENDS_ON",
+      "source": "target-frontend",
+      "target": "target-backend"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /health",
+      "target": "fn:backend/main.py:health_check"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:health_check",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /products",
+      "target": "fn:backend/main.py:get_products"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:get_products",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:get_products",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /orders",
+      "target": "fn:backend/main.py:create_order"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:create_order",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:create_order",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /chaos/db-pool-exhaust",
+      "target": "fn:backend/main.py:endpoint_chaos_db_pool"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:endpoint_chaos_db_pool",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /chaos/redis-corrupt",
+      "target": "fn:backend/main.py:endpoint_chaos_redis_corrupt"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:endpoint_chaos_redis_corrupt",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /chaos/bad-config",
+      "target": "fn:backend/main.py:endpoint_chaos_bad_config"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/reset-db-pool",
+      "target": "fn:backend/main.py:endpoint_reset_db_pool"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:endpoint_reset_db_pool",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/reset-config",
+      "target": "fn:backend/main.py:endpoint_reset_config"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/flush-cache",
+      "target": "fn:backend/main.py:endpoint_flush_cache"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:endpoint_flush_cache",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/failover-gateway",
+      "target": "fn:backend/main.py:endpoint_failover_gateway"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/recycle-workers",
+      "target": "fn:backend/main.py:endpoint_recycle_workers"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /admin/reset-all",
+      "target": "fn:backend/main.py:endpoint_reset_all"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /apps",
+      "target": "fn:backend/sre_routes.py:list_onboarded_apps"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:list_onboarded_apps",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /switch-app",
+      "target": "fn:backend/sre_routes.py:switch_active_application"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /onboard",
+      "target": "fn:backend/sre_routes.py:onboard_new_client_app"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:onboard_new_client_app",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /status",
+      "target": "fn:backend/sre_routes.py:get_sre_status"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:get_sre_status",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /toggle-mode",
+      "target": "fn:backend/sre_routes.py:toggle_autonomous_mode"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /latest-incident",
+      "target": "fn:backend/sre_routes.py:get_latest_incident"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:get_latest_incident",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /history",
+      "target": "fn:backend/sre_routes.py:get_incident_history"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:get_incident_history",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /blueprint",
+      "target": "fn:backend/sre_routes.py:get_system_blueprint"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:get_system_blueprint",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:GET /telemetry",
+      "target": "fn:backend/sre_routes.py:get_telemetry_snapshot"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:get_telemetry_snapshot",
+      "target": "target-redis"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /chaos/{scenario}",
+      "target": "fn:backend/sre_routes.py:trigger_chaos_with_immediate_signal"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:trigger_chaos_with_immediate_signal",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:trigger_chaos_with_immediate_signal",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /reset-baseline",
+      "target": "fn:backend/sre_routes.py:reset_all_to_baseline"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /approve",
+      "target": "fn:backend/sre_routes.py:approve_remediation_action"
+    },
+    {
+      "relation": "CALLS",
+      "source": "endpoint:POST /reject",
+      "target": "fn:backend/sre_routes.py:reject_remediation_action"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/chaos.py:inject_redis_corruption",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/chaos.py:reset_all_chaos",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/chaos.py:reset_all_chaos",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/database.py:init_db_and_seed",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/database.py:get_db",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/database.py:reset_db_pool",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/database.py:flush_redis_cache",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/database.py:get",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:lifespan",
+      "target": "target-postgres"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/main.py:distributed_tracing_middleware",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:backend/sre_routes.py:_burst",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:frontend/app.py:get_backend_health",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:frontend/app.py:fetch_products",
+      "target": "target-redis"
+    },
+    {
+      "relation": "READS_WRITE",
+      "source": "fn:frontend/app.py:place_order",
+      "target": "target-redis"
+    }
+  ]
+}

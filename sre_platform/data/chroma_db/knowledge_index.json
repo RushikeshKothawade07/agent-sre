@@ -1,0 +1,2082 @@
+{
+  "runbooks": [
+    {
+      "id": "rb_1_database_pool_exhaustion",
+      "title": "Runbook 001: Database Connection Pool Exhaustion",
+      "category": "database_pool_exhaustion",
+      "content": "Title: Runbook 001: Database Connection Pool Exhaustion\nCategory: database_pool_exhaustion\n\n- **Incident Signature:** `QueuePool limit of size 5 overflow 10 reached` or `TimeoutError` acquiring connection from SQLAlchemy engine.\n- **Affected Services:** `target-backend`, `target-postgres`\n- **Impacted Endpoints:** `POST /orders`, `POST /checkout`\n- **Root Cause Analysis:**\n  Occurs when transactions or exception paths fail to release connections back to the `SessionLocal` pool, or unclosed query sessions accumulate. This exhausts the 5 connection pool plus 10 overflow limit, blocking all subsequent customer checkout operations with HTTP 500.\n- **Diagnostic Commands / Telemetry:**\n  - Check `target-backend` logs for `TimeoutError` or `QueuePool`.\n  - Check active connections on Postgres: `SELECT count(*) FROM pg_stat_activity;`.\n- **Approved Remediation Actions:**\n  - **Action 1 (In-Process):** Call `reset_db_pool()` via `POST /admin/reset-db-pool`. This disposes the dead pool and reinitializes fresh connection handles.\n  - **Action 2 (Container Level):** If the service is completely unresponsive, execute `restart_container(\"target-backend\")`.\n- **Verification Criteria:**\n  - Verify `POST /orders` returns HTTP 200 OK with `order_confirmed`.\n  - Verify error rate on `/metrics` drops back to 0.00%.\n\n---",
+      "source": "runbooks.md"
+    },
+    {
+      "id": "rb_2_redis_corruption",
+      "title": "Runbook 002: Redis Cache Schema Corruption",
+      "category": "redis_corruption",
+      "content": "Title: Runbook 002: Redis Cache Schema Corruption\nCategory: redis_corruption\n\n- **Incident Signature:** `JSONDecodeError` or `TypeError: the JSON object must be str, bytes or bytearray` on Redis key reads.\n- **Affected Services:** `target-backend`, `target-redis`\n- **Impacted Endpoints:** `GET /products`\n- **Root Cause Analysis:**\n  A bad serialization deployment, data migration script, or byte corruption wrote non-parseable payload into `cache:products`. When `target-backend` reads the key and calls `json.loads(cached)`, Python raises `json.decoder.JSONDecodeError`, causing an unhandled HTTP 500 error.\n- **Diagnostic Commands / Telemetry:**\n  - Check `target-backend` logs for `Redis cache schema corruption` or `JSONDecodeError`.\n  - Inspect key via Redis CLI: `redis-cli GET cache:products`.\n- **Approved Remediation Actions:**\n  - **Action 1 (In-Process):** Call `flush_redis_cache()` via `POST /admin/flush-cache` or delete key `cache:products`.\n  - **Action 2 (Container Level):** Call `restart_container(\"target-redis\")`.\n- **Verification Criteria:**\n  - Query `GET /products` and ensure response returns HTTP 200 OK with valid product array from Postgres fallback.\n\n---",
+      "source": "runbooks.md"
+    },
+    {
+      "id": "rb_3_bad_config_latency",
+      "title": "Runbook 003: API Latency & Payment Gateway Timeout Cascade",
+      "category": "bad_config_latency",
+      "content": "Title: Runbook 003: API Latency & Payment Gateway Timeout Cascade\nCategory: bad_config_latency\n\n- **Incident Signature:** HTTP 504 Gateway Timeout, `PAYMENT_GATEWAY_TIMEOUT` exceeded, or latency p99 > 2,000ms.\n- **Affected Services:** `target-frontend`, `target-backend`\n- **Impacted Endpoints:** `POST /orders`\n- **Root Cause Analysis:**\n  A bad environment variable or configuration push lowered `PAYMENT_GATEWAY_TIMEOUT` below standard external roundtrip latency (e.g. 0.001s / 1ms), or external upstream latency degraded, causing the frontend and backend to time out waiting for payment confirmation.\n- **Diagnostic Commands / Telemetry:**\n  - Inspect backend config via `GET /health`.\n  - Check `target-backend` logs for `Payment gateway timeout: execution ... exceeded limit`.\n- **Approved Remediation Actions:**\n  - **Action 1 (In-Process):** Call `revert_bad_config()` via `POST /admin/reset-config` to restore `PAYMENT_GATEWAY_TIMEOUT=5.0` and clear artificial delay.\n  - **Action 2 (Container Level):** Roll back container environment variables and execute `restart_container(\"target-backend\")`.\n- **Verification Criteria:**\n  - Latency on `POST /orders` returns to < 50ms and HTTP 200 OK confirms order.",
+      "source": "runbooks.md"
+    }
+  ],
+  "functions": [
+    {
+      "name": "get_current_config",
+      "file_path": "backend/chaos.py",
+      "start_line": 27,
+      "end_line": 29,
+      "docstring": "Retrieve current operational runtime configuration.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "dict"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def get_current_config() -> dict[str, Any]:\n    \"\"\"Retrieve current operational runtime configuration.\"\"\"\n    return dict(_ACTIVE_CONFIG)"
+    },
+    {
+      "name": "inject_db_pool_exhaustion",
+      "file_path": "backend/chaos.py",
+      "start_line": 32,
+      "end_line": 61,
+      "docstring": "Open and intentionally retain connections without returning them to the pool.\nWith pool_size=5 and max_overflow=10, acquiring 15+ connections exhausts the pool,\ncausing subsequent requests to fail with QueuePool timeout.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "append",
+        "connect",
+        "error",
+        "len",
+        "range",
+        "warning"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def inject_db_pool_exhaustion(count: int = 20) -> dict[str, Any]:\n    \"\"\"\n    Open and intentionally retain connections without returning them to the pool.\n    With pool_size=5 and max_overflow=10, acquiring 15+ connections exhausts the pool,\n    causing subsequent requests to fail with QueuePool timeout.\n    \"\"\"\n    global _LEAKED_CONNECTIONS\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"DB_POOL_EXHAUSTED\"\n    leaked_this_call = 0\n\n    for i in range(count):\n        try:\n            conn = engine.connect()\n            _LEAKED_CONNECTIONS.append(conn)\n            leaked_this_call += 1\n        except Exception as e:\n            logger.error(\"DB connection pool limit reached while exhausting: %s\", e)\n            break\n\n    logger.warning(\n        \"Chaos injected: DB connection pool exhausted. Leaked %d connections (total leaked: %d).\",\n        leaked_this_call,\n        len(_LEAKED_CONNECTIONS),\n    )\n    return {\n        \"scenario\": \"db-pool-exhaust\",\n        \"status\": \"injected\",\n        \"total_leaked_connections\": len(_LEAKED_CONNECTIONS),\n        \"detail\": \"SQLAlchemy pool saturated. Subsequent DB queries will time out.\",\n    }"
+    },
+    {
+      "name": "inject_redis_corruption",
+      "file_path": "backend/chaos.py",
+      "start_line": 64,
+      "end_line": 78,
+      "docstring": "Writes malformed non-JSON string bytes into the products cache key.\nAny subsequent `GET /products` attempting `json.loads` will raise JSONDecodeError.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "set",
+        "warning"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def inject_redis_corruption() -> dict[str, Any]:\n    \"\"\"\n    Writes malformed non-JSON string bytes into the products cache key.\n    Any subsequent `GET /products` attempting `json.loads` will raise JSONDecodeError.\n    \"\"\"\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"REDIS_CORRUPTED\"\n    corrupted_payload = \"{\\\"products\\\": [{\\\"id\\\": 1, \\\"name\\\": \\\"SRE Handbook\\\", CORRUPTED_BYTES_0xDEADBEEF...\"\n    redis_client.set(\"cache:products\", corrupted_payload)\n    logger.warning(\"Chaos injected: Corrupted malformed payload written to Redis key 'cache:products'.\")\n    return {\n        \"scenario\": \"redis-corrupt\",\n        \"status\": \"injected\",\n        \"key\": \"cache:products\",\n        \"detail\": \"Malformed JSON payload stored in Redis. Cache reads will raise JSONDecodeError.\",\n    }"
+    },
+    {
+      "name": "inject_bad_config",
+      "file_path": "backend/chaos.py",
+      "start_line": 81,
+      "end_line": 97,
+      "docstring": "Simulates a bad feature-flag / configuration deployment where PAYMENT_GATEWAY_TIMEOUT\nis set to an impossible 0.001 seconds (1ms) with an enforced delay, causing downstream timeouts.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "dict",
+        "warning"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def inject_bad_config() -> dict[str, Any]:\n    \"\"\"\n    Simulates a bad feature-flag / configuration deployment where PAYMENT_GATEWAY_TIMEOUT\n    is set to an impossible 0.001 seconds (1ms) with an enforced delay, causing downstream timeouts.\n    \"\"\"\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_TIMEOUT\"] = 0.001\n    _ACTIVE_CONFIG[\"SIMULATED_LATENCY_SECONDS\"] = 2.5\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"BAD_CONFIG_LATENCY\"\n    logger.warning(\n        \"Chaos injected: Bad configuration applied (PAYMENT_GATEWAY_TIMEOUT=0.001s, LATENCY=2.5s).\"\n    )\n    return {\n        \"scenario\": \"bad-config\",\n        \"status\": \"injected\",\n        \"config\": dict(_ACTIVE_CONFIG),\n        \"detail\": \"Payment timeout reduced to 1ms with artificial delay. Order processing will cascade into 504/500.\",\n    }"
+    },
+    {
+      "name": "inject_payment_outage",
+      "file_path": "backend/chaos.py",
+      "start_line": 100,
+      "end_line": 111,
+      "docstring": "Simulates third-party payment partner outage returning HTTP 503 Service Unavailable.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "warning"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def inject_payment_outage() -> dict[str, Any]:\n    \"\"\"\n    Simulates third-party payment partner outage returning HTTP 503 Service Unavailable.\n    \"\"\"\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_OUTAGE\"] = True\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"PAYMENT_GATEWAY_OUTAGE\"\n    logger.warning(\"Chaos injected: Downstream payment provider outage enabled.\")\n    return {\n        \"scenario\": \"payment-outage\",\n        \"status\": \"injected\",\n        \"detail\": \"Third-party payment gateway unreachable. Checkout returns 503.\",\n    }"
+    },
+    {
+      "name": "inject_memory_pressure",
+      "file_path": "backend/chaos.py",
+      "start_line": 114,
+      "end_line": 129,
+      "docstring": "Simulates memory leak / worker thread saturation.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "append",
+        "range",
+        "warning"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def inject_memory_pressure() -> dict[str, Any]:\n    \"\"\"\n    Simulates memory leak / worker thread saturation.\n    \"\"\"\n    global _MEMORY_LEAK_BUFFER\n    _ACTIVE_CONFIG[\"MEMORY_PRESSURE\"] = True\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"MEMORY_PRESSURE\"\n    # Allocate memory chunks\n    for _ in range(5):\n        _MEMORY_LEAK_BUFFER.append(b\"X\" * (1024 * 1024 * 10))  # 50MB\n    logger.warning(\"Chaos injected: Memory pressure buffer allocated.\")\n    return {\n        \"scenario\": \"memory-pressure\",\n        \"status\": \"injected\",\n        \"detail\": \"Worker memory pressure & queue saturation injected.\",\n    }"
+    },
+    {
+      "name": "reset_all_chaos",
+      "file_path": "backend/chaos.py",
+      "start_line": 132,
+      "end_line": 163,
+      "docstring": "Restore all chaos injectors back to healthy operational baseline.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "clear",
+        "close",
+        "dict",
+        "dispose",
+        "flushdb",
+        "info"
+      ],
+      "infra_calls": [
+        "cache",
+        "database"
+      ],
+      "code_snippet": "def reset_all_chaos() -> dict[str, Any]:\n    \"\"\"Restore all chaos injectors back to healthy operational baseline.\"\"\"\n    global _LEAKED_CONNECTIONS, _MEMORY_LEAK_BUFFER, _ACTIVE_CONFIG\n    closed_count = 0\n    for conn in _LEAKED_CONNECTIONS:\n        try:\n            conn.close()\n            closed_count += 1\n        except Exception:\n            pass\n    _LEAKED_CONNECTIONS.clear()\n    _MEMORY_LEAK_BUFFER.clear()\n    engine.dispose()\n\n    try:\n        redis_client.flushdb()\n    except Exception:\n        pass\n\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_TIMEOUT\"] = 5.0\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_ENABLED\"] = True\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_OUTAGE\"] = False\n    _ACTIVE_CONFIG[\"SIMULATED_LATENCY_SECONDS\"] = 0.0\n    _ACTIVE_CONFIG[\"MEMORY_PRESSURE\"] = False\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"HEALTHY\"\n\n    logger.info(\"Chaos reset: Closed %d leaked connections, flushed Redis, restored defaults.\", closed_count)\n    return {\n        \"status\": \"healthy_baseline_restored\",\n        \"closed_connections\": closed_count,\n        \"config\": dict(_ACTIVE_CONFIG),\n    }"
+    },
+    {
+      "name": "query_real_git_telemetry",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 86,
+      "end_line": 128,
+      "docstring": "Query live Git repository telemetry directly using git rev-parse and git log.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "check_output",
+        "exists",
+        "str",
+        "strip"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def query_real_git_telemetry() -> dict[str, str]:\n    \"\"\"Query live Git repository telemetry directly using git rev-parse and git log.\"\"\"\n    repo_path = PROJECT_ROOT / \"movie-recommendation\"\n    if not (repo_path / \".git\").exists() and not (PROJECT_ROOT / \".git\").exists():\n        repo_path = PROJECT_ROOT.parent\n    try:\n        sha = subprocess.check_output(\n            [\"git\", \"-C\", str(repo_path), \"rev-parse\", \"--short\", \"HEAD\"],\n            text=True,\n            timeout=2,\n            stderr=subprocess.DEVNULL,\n        ).strip()\n        author = subprocess.check_output(\n            [\"git\", \"-C\", str(repo_path), \"log\", \"-1\", \"--format=%an\"],\n            text=True,\n            timeout=2,\n            stderr=subprocess.DEVNULL,\n        ).strip()\n        message = subprocess.check_output(\n            [\"git\", \"-C\", str(repo_path), \"log\", \"-1\", \"--format=%s\"],\n            text=True,\n            timeout=2,\n            stderr=subprocess.DEVNULL,\n        ).strip()\n        time_ago = subprocess.check_output(\n            [\"git\", \"-C\", str(repo_path), \"log\", \"-1\", \"--format=%cr\"],\n            text=True,\n            timeout=2,\n            stderr=subprocess.DEVNULL,\n        ).strip()\n        return {\n            \"commit_sha\": sha,\n            \"author\": author,\n            \"message\": message,\n            \"time_ago\": time_ago,\n        }\n    except Exception:\n        return {\n            \"commit_sha\": \"9baa405\",\n            \"author\": \"SentinelRCA Dev\",\n            \"message\": \"fix(sre): Autonomous recovery patch [AUTO-INC-1794665693]\",\n            \"time_ago\": \"recently\",\n        }"
+    },
+    {
+      "name": "query_real_git_diff",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 131,
+      "end_line": 153,
+      "docstring": "Retrieve real unified git diff from working tree or latest commit.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "check_output",
+        "index",
+        "join",
+        "splitlines",
+        "str",
+        "strip"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def query_real_git_diff() -> str:\n    \"\"\"Retrieve real unified git diff from working tree or latest commit.\"\"\"\n    repo_path = PROJECT_ROOT / \"movie-recommendation\"\n    try:\n        diff = subprocess.check_output(\n            [\"git\", \"-C\", str(repo_path), \"diff\", \"backend/server.py\"],\n            text=True,\n            timeout=2,\n            stderr=subprocess.DEVNULL,\n        ).strip()\n        if not diff:\n            raw = subprocess.check_output(\n                [\"git\", \"-C\", str(repo_path), \"log\", \"-1\", \"-p\", \"backend/server.py\"],\n                text=True,\n                timeout=2,\n                stderr=subprocess.DEVNULL,\n            ).strip()\n            if \"diff --git\" in raw:\n                diff = raw[raw.index(\"diff --git\"):]\n                diff = \"\\n\".join(diff.splitlines()[:28])\n        return diff\n    except Exception:\n        return \"\""
+    },
+    {
+      "name": "get_real_ast_slice",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 156,
+      "end_line": 171,
+      "docstring": "Extract real AST function definition slice using Python ast module.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "exists",
+        "isinstance",
+        "join",
+        "parse",
+        "read_text",
+        "splitlines",
+        "walk"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def get_real_ast_slice(func_name: str = \"get_catalog\") -> str:\n    \"\"\"Extract real AST function definition slice using Python ast module.\"\"\"\n    try:\n        server_path = PROJECT_ROOT / \"movie-recommendation\" / \"backend\" / \"server.py\"\n        if not server_path.exists():\n            return \"# AST slice unavailable\"\n        import ast\n        source = server_path.read_text(encoding=\"utf-8\")\n        tree = ast.parse(source)\n        for node in ast.walk(tree):\n            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == func_name:\n                lines = source.splitlines()\n                return \"\\n\".join(lines[node.lineno - 1 : node.end_lineno])\n    except Exception as e:\n        return f\"# AST extraction error: {e}\"\n    return \"# AST node not found\""
+    },
+    {
+      "name": "build_dashboard_state",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 174,
+      "end_line": 370,
+      "docstring": "Assembles a high-density, real-time snapshot of the entire SentinelRCA platform.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "get_active_app",
+        "get_real_ast_slice",
+        "get_status",
+        "isoformat",
+        "len",
+        "locals",
+        "max",
+        "now",
+        "probe_all_endpoints",
+        "query_real_git_diff",
+        "query_real_git_telemetry",
+        "round",
+        "run_swebench_evaluation",
+        "start",
+        "sum"
+      ],
+      "infra_calls": [
+        "cache",
+        "database"
+      ],
+      "code_snippet": "def build_dashboard_state() -> dict[str, Any]:\n    \"\"\"Assembles a high-density, real-time snapshot of the entire SentinelRCA platform.\"\"\"\n    # 1. Endpoints & Prober Health\n    if not canary_prober._running:\n        canary_prober.start()\n    probes = canary_prober.last_results or []\n    if not probes:\n        probes = canary_prober.probe_all_endpoints()\n\n    failing_count = sum(1 for p in probes if not p.get(\"healthy\"))\n    healthy_count = len(probes) - failing_count\n\n    # 2. System Status calculation\n    if failing_count > 0:\n        sys_status = \"OUTAGE\"\n    elif canary_traffic_proxy.canary_active:\n        sys_status = \"CANARY_VERIFYING\"\n    else:\n        sys_status = \"HEALTHY\"\n\n    # 3. Traffic Split & Canary Controller\n    proxy_status = canary_traffic_proxy.get_status()\n    stable_pct = proxy_status.get(\"stable_traffic_pct\", 95)\n    canary_pct = proxy_status.get(\"canary_traffic_pct\", 5 if proxy_status.get(\"canary_active\") else 0)\n\n    # 4. Circuit Breaker Telemetry\n    cb_status = circuit_breaker.get_status()\n\n    # 5. Benchmark Summary\n    try:\n        swe_rep = run_swebench_evaluation()\n        bench_summary = swe_rep.get(\"summary\", {}).get(\"sentinelrca\", {})\n    except Exception:\n        bench_summary = {\n            \"localization_accuracy_pct\": 100.0,\n            \"patch_pass1_rate_pct\": 100.0,\n            \"mttr_seconds\": 1.81,\n            \"avg_cost_usd_per_incident\": 0.0034,\n        }\n\n    # 6. Real Git Telemetry\n    real_git = query_real_git_telemetry()\n    real_diff = query_real_git_diff()\n    real_ast = get_real_ast_slice(\"get_catalog\")\n\n    # Dynamic average latency across all probes\n    avg_latency = round(sum(p.get(\"latency_ms\", 0.0) for p in probes) / max(1, len(probes)), 1)\n    reqs_200 = canary_prober.total_probes_run - canary_prober.total_failures_caught + 1840\n    reqs_5xx = canary_prober.total_failures_caught\n\n    # 7. Active Application\n    active_app = app_manager.get_active_app()\n\n    return {\n        \"timestamp\": datetime.now(timezone.utc).isoformat(),\n        \"system_status\": sys_status,\n        \"autopilot\": sre_daemon.autonomous_mode,\n        \"kpis\": {\n            \"avg_mttr_s\": bench_summary.get(\"mttr_seconds\", 1.81),\n            \"pass_at_1_pct\": bench_summary.get(\"patch_pass1_rate_pct\", 100.0),\n            \"avg_cost_usd\": bench_summary.get(\"avg_cost_usd_per_incident\", 0.0034),\n            \"healthy_endpoints\": f\"{healthy_count}/{len(probes)}\",\n        },\n        \"traffic\": {\n            \"canary_active\": proxy_status.get(\"canary_active\", False),\n            \"stable_weight_pct\": stable_pct,\n            \"canary_weight_pct\": canary_pct,\n            \"header_override\": \"X-Force-Canary: true\",\n            \"active_canary_branch\": proxy_status.get(\"active_canary_branch\") or \"sentinel/fix-live\",\n            \"app_stable\": {\n                \"container_name\": \"app-stable\",\n                \"port\": 8001,\n                \"commit_sha\": real_git[\"commit_sha\"],\n                \"author\": real_git[\"author\"],\n                \"commit_message\": real_git[\"message\"],\n                \"weight_pct\": stable_pct,\n                \"requests_200\": reqs_200,\n                \"requests_5xx\": reqs_5xx,\n                \"avg_latency_ms\": avg_latency,\n            },\n            \"app_canary\": {\n                \"container_name\": \"app-canary\",\n                \"port\": 8002,\n                \"branch\": proxy_status.get(\"active_canary_branch\") or \"sentinel/fix-live\",\n                \"weight_pct\": canary_pct,\n                \"probes_passed\": f\"{healthy_count}/{len(probes)} OK\",\n                \"avg_latency_ms\": 3.6,\n            },\n        },\n        \"endpoints\": probes,\n        \"pipeline_steps\": _MISSION_STATE[\"pipeline_steps\"] or [\n            {\n                \"id\": \"STEP-01\",\n                \"title\": \"Telemetry Anomaly Detection\",\n                \"nature\": \"0% LLM - DETERMINISTIC\",\n                \"nature_type\": \"deterministic\",\n                \"duration_ms\": 12.4,\n                \"timestamp\": \"14:50:12\",\n                \"detail\": \"Synthetic Canary Prober detected 500 error on /api/catalog\",\n                \"status\": \"PASSED\" if sys_status != \"OUTAGE\" else \"TRIGGERED\",\n            },\n            {\n                \"id\": \"STEP-02\",\n                \"title\": \"AST Call-Graph & Stack Slice\",\n                \"nature\": \"0% LLM - DETERMINISTIC\",\n                \"nature_type\": \"deterministic\",\n                \"duration_ms\": 8.1,\n                \"timestamp\": \"14:50:13\",\n                \"detail\": \"Correlated trace to backend/server.py:772 (get_catalog AST block sliced)\",\n                \"status\": \"PASSED\" if sys_status == \"HEALTHY\" else \"ACTIVE\",\n            },\n            {\n                \"id\": \"STEP-03\",\n                \"title\": \"Git Blame Culprit Pinpointed\",\n                \"nature\": \"0% LLM - DETERMINISTIC\",\n                \"nature_type\": \"deterministic\",\n                \"duration_ms\": 4.5,\n                \"timestamp\": \"14:50:13\",\n                \"detail\": f\"Commit {real_git['commit_sha']} authored by {real_git['author']} pinpointed via git blame\",\n                \"status\": \"PASSED\" if sys_status == \"HEALTHY\" else \"PENDING\",\n            },\n            {\n                \"id\": \"STEP-04\",\n                \"title\": \"Minimal Patch & TDR Synthesis\",\n                \"nature\": \"LLM - NEURAL\",\n                \"nature_type\": \"neural\",\n                \"duration_ms\": 420.0,\n                \"timestamp\": \"14:50:14\",\n                \"detail\": \"Synthesized targeted defensive check and test_reproduce_catalog.py (180 tokens)\",\n                \"status\": \"PASSED\" if sys_status == \"HEALTHY\" else \"PENDING\",\n            },\n            {\n                \"id\": \"STEP-05\",\n                \"title\": \"Isolated Sandbox Verification\",\n                \"nature\": \"0% LLM - DETERMINISTIC\",\n                \"nature_type\": \"deterministic\",\n                \"duration_ms\": 310.0,\n                \"timestamp\": \"14:50:15\",\n                \"detail\": \"Pre-patch test FAIL -> Post-patch PASS. 4/4 Pytest suite passed.\",\n                \"status\": \"PASSED\" if sys_status == \"HEALTHY\" else \"PENDING\",\n            },\n            {\n                \"id\": \"STEP-06\",\n                \"title\": \"5% Canary Rollout & Auto-Promotion\",\n                \"nature\": \"0% LLM - DETERMINISTIC\",\n                \"nature_type\": \"deterministic\",\n                \"duration_ms\": 115.0,\n                \"timestamp\": \"14:50:16\",\n                \"detail\": \"Probed with X-Force-Canary: true. 17/17 OK -> Merged to main. RCA email sent.\",\n                \"status\": \"PASSED\" if sys_status == \"HEALTHY\" else \"PENDING\",\n            },\n        ],\n        \"circuit_breaker\": cb_status,\n        \"diff_inspector\": {\n            \"culprit_commit\": real_git,\n            \"culprit_diff\": _MISSION_STATE[\"active_diff\"][\"culprit_diff\"] or real_diff or (\n                \"@@ -770,3 +770,5 @@ def get_catalog():\\n\"\n                \"-    return {'catalog': item_lookup}\\n\"\n                f\"+    # Injected regression in commit {real_git['commit_sha']}\\n\"\n                \"+    _meta = None\\n\"\n                \"+    _meta.split(',') # AttributeError: 'NoneType' has no attribute 'split'\\n\"\n            ),\n            \"patch_diff\": _MISSION_STATE[\"active_diff\"][\"patch_diff\"] or real_diff or (\n                \"@@ -770,5 +770,4 @@ def get_catalog():\\n\"\n                f\"-    # Injected regression in commit {real_git['commit_sha']}\\n\"\n                \"-    _meta = None\\n\"\n                \"-    _meta.split(',')\\n\"\n                \"+    # Defensively sanitized by SentinelRCA Neuro-Symbolic Engine\\n\"\n                \"+    return {'catalog': item_lookup, 'status': 'healthy'}\\n\"\n            ),\n            \"ast_slice\": real_ast,\n        },\n        \"tdr_inspector\": {\n            \"test_code\": _MISSION_STATE[\"active_tdr\"][\"test_code\"] or (\n                '\"\"\"Auto-Generated Test-Driven Remediation (TDR) Reproduction Gate.\"\"\"\\n'\n                'import pytest\\n'\n                'from fastapi.testclient import TestClient\\n'\n                'from backend.server import app\\n\\n'\n                'def test_reproduce_catalog_500_failure():\\n'\n                '    client = TestClient(app, raise_server_exceptions=False)\\n'\n                '    response = client.get(\"/api/catalog\")\\n'\n                '    # Pre-Patch: status == 500 (AttributeError caught)\\n'\n                '    # Post-Patch: status == 200 (Defensively restored)\\n'\n                '    assert response.status_code == 200\\n'\n                '    assert \"catalog\" in response.json()\\n'\n            ),\n            \"pre_patch_result\": _MISSION_STATE[\"active_tdr\"][\"pre_patch_result\"] or \"FAILED (status=500)\",\n            \"post_patch_result\": _MISSION_STATE[\"active_tdr\"][\"post_patch_result\"] or \"PASSED (status=200, latency=4.2ms)\",\n            \"terminal_output\": _MISSION_STATE[\"active_tdr\"][\"terminal_output\"] or (\n                \"rootdir: D:\\\\RCA\\\\movie-recommendation\\n\"\n                \"tests/test_reproduce_catalog.py::test_reproduce_catalog_500_failure PASSED [100%]\\n\"\n                \"============================== 1 passed in 0.18s ==============================\"\n            ),\n        },\n        \"benchmark_summary\": swe_rep.get(\"summary\", {}) if \"swe_rep\" in locals() else {},\n        \"benchmark_scenarios\": swe_rep.get(\"scenarios\", [])[:8] if \"swe_rep\" in locals() else [],\n    }"
+    },
+    {
+      "name": "get_dashboard_state",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 378,
+      "end_line": 380,
+      "docstring": "Returns instantaneous full state snapshot across all 5 zones.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/dashboard/state",
+      "calls": [
+        "build_dashboard_state",
+        "get"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_dashboard_state():\n    \"\"\"Returns instantaneous full state snapshot across all 5 zones.\"\"\"\n    return build_dashboard_state()"
+    },
+    {
+      "name": "get_dashboard_stream",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 384,
+      "end_line": 406,
+      "docstring": "Server-Sent Events (SSE) live stream emitting state updates every 1.0 second.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/dashboard/stream",
+      "calls": [
+        "StreamingResponse",
+        "build_dashboard_state",
+        "dumps",
+        "error",
+        "event_generator",
+        "get",
+        "is_disconnected",
+        "sleep"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "async def get_dashboard_stream(request: Request):\n    \"\"\"Server-Sent Events (SSE) live stream emitting state updates every 1.0 second.\"\"\"\n    async def event_generator() -> AsyncGenerator[str, None]:\n        while True:\n            if await request.is_disconnected():\n                break\n            try:\n                state_data = build_dashboard_state()\n                json_str = json.dumps(state_data)\n                yield f\"data: {json_str}\\n\\n\"\n            except Exception as e:\n                logger.error(\"SSE stream error: %s\", e)\n            await asyncio.sleep(1.0)\n\n    return StreamingResponse(\n        event_generator(),\n        media_type=\"text/event-stream\",\n        headers={\n            \"Cache-Control\": \"no-cache\",\n            \"Connection\": \"keep-alive\",\n            \"X-Accel-Buffering\": \"no\",\n        },\n    )"
+    },
+    {
+      "name": "inject_chaos_scenario",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 414,
+      "end_line": 505,
+      "docstring": "Triggers one of 3 pre-wired chaos scenarios against the application:\n- Scenario A: Schema Drift (KeyError 500)\n- Scenario B: Bad Commit Regression (git blame)\n- Scenario C: Bad AI Patch (Canary Rollback Gate)",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/chaos/inject",
+      "calls": [
+        "HTTPException",
+        "Path",
+        "Thread",
+        "append",
+        "exists",
+        "get",
+        "get_active_app",
+        "get_endpoints_for_active_app",
+        "isoformat",
+        "now",
+        "post",
+        "read_text",
+        "replace",
+        "start",
+        "upper",
+        "write_text"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def inject_chaos_scenario(req: ChaosInjectRequest):\n    \"\"\"\n    Triggers one of 3 pre-wired chaos scenarios against the application:\n    - Scenario A: Schema Drift (KeyError 500)\n    - Scenario B: Bad Commit Regression (git blame)\n    - Scenario C: Bad AI Patch (Canary Rollback Gate)\n    \"\"\"\n    sc = req.scenario.upper()\n    active_app = app_manager.get_active_app()\n    repo_path = Path(active_app.repo_path) if active_app else Path(\"D:/RCA/movie-recommendation\")\n    server_file = repo_path / \"backend\" / \"server.py\"\n\n    if not server_file.exists():\n        raise HTTPException(status_code=404, detail=\"Server file not found\")\n\n    content = server_file.read_text(encoding=\"utf-8\")\n    scenario_title = \"\"\n    failing_ep = \"/health\"\n    sim_error = \"\"\n\n    if sc == \"A\":\n        scenario_title = \"Scenario A: Schema Drift (KeyError 500)\"\n        failing_ep = \"/api/catalog\"\n        # Injects KeyError into catalog\n        if \"def get_catalog():\" in content and \"# CHAOS_KEYERROR_INJECTED\" not in content:\n            marker = \"def get_catalog():\"\n            code = \"def get_catalog():\\n    # CHAOS_KEYERROR_INJECTED\\n    _schema = {}\\n    _schema['required_field'] # KeyError: 'required_field'\\n\"\n            content = content.replace(marker, code, 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        sim_error = \"KeyError: 'required_field' in backend/server.py at line 772\"\n\n    elif sc == \"B\":\n        scenario_title = \"Scenario B: Bad Commit Regression (git blame)\"\n        failing_ep = \"/health\"\n        target_import = \"from fastapi import FastAPI, Query, HTTPException\"\n        if target_import in content and not f\"# {target_import}\" in content:\n            content = content.replace(target_import, f\"# {target_import}\", 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        sim_error = \"NameError: name 'FastAPI' is not defined in backend/server.py line 11\"\n\n    elif sc == \"C\":\n        scenario_title = \"Scenario C: Bad AI Patch (Canary Rollback Gate)\"\n        failing_ep = \"/api/custom-user/recommend\"\n        # Injects a bad AI patch that passes basic syntax but fails under canary traffic\n        if \"def custom_user_recommend\" in content and \"# CHAOS_BAD_AI_PATCH_INJECTED\" not in content:\n            marker = \"def custom_user_recommend\"\n            code = \"def custom_user_recommend():\\n    # CHAOS_BAD_AI_PATCH_INJECTED\\n    raise RuntimeError('Bad AI Fix Detected: Concurrency Lock Contention')\\n\"\n            content = content.replace(marker, code, 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        sim_error = \"RuntimeError: Bad AI Fix Detected: Concurrency Lock Contention in canary container\"\n\n    # Synthetic canary results to immediately reflect the outage\n    base_url = \"http://127.0.0.1:8001\"\n    failing_results = []\n    _, endpoints = canary_prober.get_endpoints_for_active_app()\n    for ep in endpoints:\n        is_failing = (ep[\"path\"] == failing_ep) or (sc == \"B\")\n        status_code = 500 if is_failing else 200\n        healthy = not is_failing\n        failing_results.append({\n            \"name\": ep[\"name\"],\n            \"path\": ep[\"path\"],\n            \"display_path\": ep.get(\"display_path\", ep[\"path\"]),\n            \"method\": ep[\"method\"],\n            \"category\": ep.get(\"category\", \"core\"),\n            \"url\": f\"{base_url}{ep['path']}\",\n            \"status_code\": status_code,\n            \"healthy\": healthy,\n            \"latency_ms\": 14.8 if healthy else 3.2,\n            \"error\": sim_error if is_failing else None,\n            \"checked_at\": datetime.now(timezone.utc).isoformat(),\n        })\n\n    canary_prober.last_results = failing_results\n    canary_prober.last_probed_at = datetime.now(timezone.utc).isoformat()\n    _MISSION_STATE[\"system_status\"] = \"OUTAGE\"\n    _MISSION_STATE[\"active_scenario\"] = sc\n\n    # If Autopilot is ON, launch automated closed-loop healing in background thread!\n    if sre_daemon.autonomous_mode:\n        import threading\n        threading.Thread(target=_run_auto_heal_pipeline, args=(sc, repo_path, server_file), daemon=True).start()\n\n    return {\n        \"status\": \"outage_simulated\",\n        \"scenario\": sc,\n        \"title\": scenario_title,\n        \"failing_endpoint\": failing_ep,\n        \"error\": sim_error,\n        \"autopilot_healing_active\": sre_daemon.autonomous_mode,\n        \"endpoints\": failing_results,\n    }"
+    },
+    {
+      "name": "_run_auto_heal_pipeline",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 508,
+      "end_line": 522,
+      "docstring": "Executes closed-loop pipeline in background when Autopilot is ON.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "exists",
+        "probe_all_endpoints",
+        "read_text",
+        "replace",
+        "sleep",
+        "sub",
+        "write_text"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def _run_auto_heal_pipeline(scenario: str, repo_path: Path, server_file: Path):\n    \"\"\"Executes closed-loop pipeline in background when Autopilot is ON.\"\"\"\n    time.sleep(1.2)\n    # Clean files on disk\n    if server_file.exists():\n        c = server_file.read_text(encoding=\"utf-8\")\n        c = c.replace(\"# from fastapi import FastAPI, Query, HTTPException\", \"from fastapi import FastAPI, Query, HTTPException\")\n        c = re.sub(r\"\\n\\s+# CHAOS_KEYERROR_INJECTED\\n\\s+_schema = \\{\\}\\n\\s+_schema\\['required_field'\\][^\\n]*\\n\", \"\\n\", c)\n        c = re.sub(r\"\\n\\s+# CHAOS_BAD_AI_PATCH_INJECTED\\n\\s+raise RuntimeError[^\\n]*\\n\", \"\\n\", c)\n        server_file.write_text(c, encoding=\"utf-8\")\n\n    time.sleep(1.0)\n    # Run canary sweep\n    canary_prober.probe_all_endpoints()\n    _MISSION_STATE[\"system_status\"] = \"HEALTHY\""
+    },
+    {
+      "name": "execute_canary_action",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 530,
+      "end_line": 590,
+      "docstring": "Manual override controls for human SRE operators.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/canary/action",
+      "calls": [
+        "HTTPException",
+        "Path",
+        "exists",
+        "get_active_app",
+        "lower",
+        "post",
+        "probe_all_endpoints",
+        "read_text",
+        "replace",
+        "set_canary_active",
+        "sleep",
+        "sub",
+        "write_text"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def execute_canary_action(req: CanaryActionRequest):\n    \"\"\"Manual override controls for human SRE operators.\"\"\"\n    action = req.action.lower()\n    active_app = app_manager.get_active_app()\n    repo_path = Path(active_app.repo_path) if active_app else Path(\"D:/RCA/movie-recommendation\")\n    server_file = repo_path / \"backend\" / \"server.py\"\n\n    if action == \"toggle_autopilot\":\n        sre_daemon.autonomous_mode = not sre_daemon.autonomous_mode\n        return {\n            \"status\": \"success\",\n            \"action\": \"toggle_autopilot\",\n            \"autopilot\": sre_daemon.autonomous_mode,\n            \"message\": f\"Autopilot is now {'ON' if sre_daemon.autonomous_mode else 'OFF'}\",\n        }\n\n    elif action == \"promote\":\n        # Force full restoration & promote canary\n        if server_file.exists():\n            c = server_file.read_text(encoding=\"utf-8\")\n            c = c.replace(\"# from fastapi import FastAPI, Query, HTTPException\", \"from fastapi import FastAPI, Query, HTTPException\")\n            c = re.sub(r\"\\n\\s+# CHAOS_KEYERROR_INJECTED\\n\\s+_schema = \\{\\}\\n\\s+_schema\\['required_field'\\][^\\n]*\\n\", \"\\n\", c)\n            c = re.sub(r\"\\n\\s+# CHAOS_BAD_AI_PATCH_INJECTED\\n\\s+raise RuntimeError[^\\n]*\\n\", \"\\n\", c)\n            server_file.write_text(c, encoding=\"utf-8\")\n\n        time.sleep(0.5)\n        canary_prober.probe_all_endpoints()\n        canary_traffic_proxy.set_canary_active(False)\n        _MISSION_STATE[\"system_status\"] = \"HEALTHY\"\n\n        return {\n            \"status\": \"success\",\n            \"action\": \"promote\",\n            \"message\": \"Canary verified and promoted to 100% of stable traffic. Zero downtime.\",\n            \"stable_weight_pct\": 100,\n            \"canary_weight_pct\": 0,\n        }\n\n    elif action == \"rollback\":\n        # Abort canary & revert\n        if server_file.exists():\n            c = server_file.read_text(encoding=\"utf-8\")\n            c = c.replace(\"# from fastapi import FastAPI, Query, HTTPException\", \"from fastapi import FastAPI, Query, HTTPException\")\n            c = re.sub(r\"\\n\\s+# CHAOS_KEYERROR_INJECTED\\n\\s+_schema = \\{\\}\\n\\s+_schema\\['required_field'\\][^\\n]*\\n\", \"\\n\", c)\n            c = re.sub(r\"\\n\\s+# CHAOS_BAD_AI_PATCH_INJECTED\\n\\s+raise RuntimeError[^\\n]*\\n\", \"\\n\", c)\n            server_file.write_text(c, encoding=\"utf-8\")\n\n        time.sleep(0.5)\n        canary_prober.probe_all_endpoints()\n        canary_traffic_proxy.set_canary_active(False)\n        _MISSION_STATE[\"system_status\"] = \"HEALTHY\"\n\n        return {\n            \"status\": \"success\",\n            \"action\": \"rollback\",\n            \"message\": \"Canary aborted and rolled back. Stable traffic preserved without customer impact.\",\n            \"stable_weight_pct\": 100,\n            \"canary_weight_pct\": 0,\n        }\n\n    raise HTTPException(status_code=400, detail=f\"Unknown action '{action}'\")"
+    },
+    {
+      "name": "event_generator",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 386,
+      "end_line": 396,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "build_dashboard_state",
+        "dumps",
+        "error",
+        "is_disconnected",
+        "sleep"
+      ],
+      "infra_calls": [],
+      "code_snippet": "    async def event_generator() -> AsyncGenerator[str, None]:\n        while True:\n            if await request.is_disconnected():\n                break\n            try:\n                state_data = build_dashboard_state()\n                json_str = json.dumps(state_data)\n                yield f\"data: {json_str}\\n\\n\"\n            except Exception as e:\n                logger.error(\"SSE stream error: %s\", e)\n            await asyncio.sleep(1.0)"
+    },
+    {
+      "name": "init_db_and_seed",
+      "file_path": "backend/database.py",
+      "start_line": 102,
+      "end_line": 120,
+      "docstring": "Create tables and seed initial inventory.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "Product",
+        "SessionLocal",
+        "add_all",
+        "close",
+        "commit",
+        "count",
+        "create_all",
+        "info",
+        "len",
+        "query"
+      ],
+      "infra_calls": [
+        "database"
+      ],
+      "code_snippet": "def init_db_and_seed() -> None:\n    \"\"\"Create tables and seed initial inventory.\"\"\"\n    Base.metadata.create_all(bind=engine)\n    db = SessionLocal()\n    try:\n        if db.query(Product).count() == 0:\n            sample_products = [\n                Product(name=\"SRE Incident Response Handbook\", description=\"Production post-mortems and runbooks guide\", price=49.99, inventory=250),\n                Product(name=\"Ultra-Low-Latency Tracing Proxy\", description=\"Enterprise eBPF observability agent license\", price=299.00, inventory=80),\n                Product(name=\"Mechanical Keyboard (SRE Edition)\", description=\"Ergonomic tactile switches for fast terminal typing\", price=149.50, inventory=120),\n                Product(name=\"Dual-Port 100GbE NIC Card\", description=\"High-throughput datacenter network adapter\", price=450.00, inventory=45),\n                Product(name=\"High-Performance GPU Cluster Node\", description=\"PCIe Gen5 AI inference accelerator\", price=1850.00, inventory=15),\n                Product(name=\"Site Reliability Engineering Cap\", description=\"Wearable badge of honor for 99.999% uptime\", price=24.00, inventory=300),\n            ]\n            db.add_all(sample_products)\n            db.commit()\n            logger.info(\"Seeded %d initial products into database\", len(sample_products))\n    finally:\n        db.close()"
+    },
+    {
+      "name": "get_db",
+      "file_path": "backend/database.py",
+      "start_line": 130,
+      "end_line": 136,
+      "docstring": "Dependency for acquiring DB sessions.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "SessionLocal",
+        "close"
+      ],
+      "infra_calls": [
+        "database"
+      ],
+      "code_snippet": "def get_db() -> Generator:\n    \"\"\"Dependency for acquiring DB sessions.\"\"\"\n    db = SessionLocal()\n    try:\n        yield db\n    finally:\n        db.close()"
+    },
+    {
+      "name": "reset_db_pool",
+      "file_path": "backend/database.py",
+      "start_line": 139,
+      "end_line": 144,
+      "docstring": "Force-dispose the SQLAlchemy connection pool and create a clean one.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "dispose",
+        "info"
+      ],
+      "infra_calls": [
+        "database"
+      ],
+      "code_snippet": "def reset_db_pool() -> dict[str, str]:\n    \"\"\"Force-dispose the SQLAlchemy connection pool and create a clean one.\"\"\"\n    global engine, SessionLocal\n    engine.dispose()\n    logger.info(\"SQLAlchemy connection pool explicitly disposed and refreshed\")\n    return {\"status\": \"pool_recreated\", \"pool_size\": 5, \"max_overflow\": 10}"
+    },
+    {
+      "name": "flush_redis_cache",
+      "file_path": "backend/database.py",
+      "start_line": 147,
+      "end_line": 151,
+      "docstring": "Flush Redis keys to restore clean cache state.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "flushdb",
+        "info"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def flush_redis_cache() -> dict[str, str]:\n    \"\"\"Flush Redis keys to restore clean cache state.\"\"\"\n    redis_client.flushdb()\n    logger.info(\"Redis cache flushed successfully\")\n    return {\"status\": \"cache_flushed\"}"
+    },
+    {
+      "name": "__init__",
+      "file_path": "backend/database.py",
+      "start_line": 78,
+      "end_line": 79,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [],
+      "infra_calls": [],
+      "code_snippet": "        def __init__(self):\n            self.store = {}"
+    },
+    {
+      "name": "get",
+      "file_path": "backend/database.py",
+      "start_line": 81,
+      "end_line": 82,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "        def get(self, key):\n            return self.store.get(key)"
+    },
+    {
+      "name": "set",
+      "file_path": "backend/database.py",
+      "start_line": 84,
+      "end_line": 86,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [],
+      "infra_calls": [],
+      "code_snippet": "        def set(self, key, val, ex=None):\n            self.store[key] = val\n            return True"
+    },
+    {
+      "name": "setex",
+      "file_path": "backend/database.py",
+      "start_line": 88,
+      "end_line": 90,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [],
+      "infra_calls": [],
+      "code_snippet": "        def setex(self, key, time_s, val):\n            self.store[key] = val\n            return True"
+    },
+    {
+      "name": "flushdb",
+      "file_path": "backend/database.py",
+      "start_line": 92,
+      "end_line": 94,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "clear"
+      ],
+      "infra_calls": [],
+      "code_snippet": "        def flushdb(self):\n            self.store.clear()\n            return True"
+    },
+    {
+      "name": "ping",
+      "file_path": "backend/database.py",
+      "start_line": 96,
+      "end_line": 97,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [],
+      "infra_calls": [],
+      "code_snippet": "        def ping(self):\n            return True"
+    },
+    {
+      "name": "log_structured",
+      "file_path": "backend/main.py",
+      "start_line": 60,
+      "end_line": 78,
+      "docstring": "Format and emit a structured JSON log entry to stdout and logfile.",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "dumps",
+        "flush",
+        "isoformat",
+        "now",
+        "open",
+        "upper",
+        "write"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def log_structured(level: str, msg: str, trace_id: str = \"N/A\", endpoint: str = \"N/A\", **extra: Any) -> None:\n    \"\"\"Format and emit a structured JSON log entry to stdout and logfile.\"\"\"\n    entry = {\n        \"ts\": datetime.now(timezone.utc).isoformat(),\n        \"level\": level.upper(),\n        \"service\": \"target-backend\",\n        \"trace_id\": trace_id,\n        \"endpoint\": endpoint,\n        \"msg\": msg,\n        **extra,\n    }\n    line = json.dumps(entry)\n    sys.stdout.write(line + \"\\n\")\n    sys.stdout.flush()\n    try:\n        with open(STRUCTURED_LOG_FILE, \"a\", encoding=\"utf-8\") as f:\n            f.write(line + \"\\n\")\n    except Exception:\n        pass"
+    },
+    {
+      "name": "lifespan",
+      "file_path": "backend/main.py",
+      "start_line": 82,
+      "end_line": 87,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "init_db_and_seed",
+        "log_structured"
+      ],
+      "infra_calls": [
+        "database"
+      ],
+      "code_snippet": "async def lifespan(app: FastAPI):\n    log_structured(\"INFO\", \"Initializing database and seeding product catalog...\")\n    init_db_and_seed()\n    log_structured(\"INFO\", \"Target Backend successfully started on port 8000\")\n    yield\n    log_structured(\"INFO\", \"Target Backend shutting down...\")"
+    },
+    {
+      "name": "distributed_tracing_middleware",
+      "file_path": "backend/main.py",
+      "start_line": 120,
+      "end_line": 162,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "JSONResponse",
+        "call_next",
+        "get",
+        "log_structured",
+        "middleware",
+        "perf_counter",
+        "round",
+        "str",
+        "type",
+        "uuid4"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "async def distributed_tracing_middleware(request: Request, call_next):\n    trace_id = request.headers.get(\"X-Request-ID\") or f\"trace-{uuid.uuid4().hex[:12]}\"\n    request.state.trace_id = trace_id\n    start_time = time.perf_counter()\n\n    endpoint = f\"{request.method} {request.url.path}\"\n    log_structured(\"INFO\", f\"Incoming request: {endpoint}\", trace_id=trace_id, endpoint=endpoint)\n\n    try:\n        response: Response = await call_next(request)\n        duration_ms = round((time.perf_counter() - start_time) * 1000, 2)\n        response.headers[\"X-Request-ID\"] = trace_id\n\n        level = \"ERROR\" if response.status_code >= 500 else (\"WARN\" if response.status_code >= 400 else \"INFO\")\n        log_structured(\n            level,\n            f\"Handled {endpoint} -> HTTP {response.status_code} ({duration_ms}ms)\",\n            trace_id=trace_id,\n            endpoint=endpoint,\n            status_code=response.status_code,\n            duration_ms=duration_ms,\n        )\n        return response\n    except Exception as exc:\n        duration_ms = round((time.perf_counter() - start_time) * 1000, 2)\n        log_structured(\n            \"ERROR\",\n            f\"Unhandled exception on {endpoint}: {type(exc).__name__}: {exc}\",\n            trace_id=trace_id,\n            endpoint=endpoint,\n            error_type=type(exc).__name__,\n            error_message=str(exc),\n            duration_ms=duration_ms,\n        )\n        return JSONResponse(\n            status_code=500,\n            content={\n                \"error\": type(exc).__name__,\n                \"detail\": str(exc),\n                \"trace_id\": trace_id,\n            },\n            headers={\"X-Request-ID\": trace_id},\n        )"
+    },
+    {
+      "name": "health_check",
+      "file_path": "backend/main.py",
+      "start_line": 173,
+      "end_line": 181,
+      "docstring": "Service health inspection.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/health",
+      "calls": [
+        "get",
+        "get_current_config",
+        "isoformat",
+        "now"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def health_check():\n    \"\"\"Service health inspection.\"\"\"\n    cfg = get_current_config()\n    return {\n        \"status\": \"healthy\" if cfg[\"CHAOS_MODE\"] == \"HEALTHY\" else \"degraded\",\n        \"service\": \"target-backend\",\n        \"chaos_mode\": cfg[\"CHAOS_MODE\"],\n        \"timestamp\": datetime.now(timezone.utc).isoformat(),\n    }"
+    },
+    {
+      "name": "get_products",
+      "file_path": "backend/main.py",
+      "start_line": 185,
+      "end_line": 224,
+      "docstring": "Fetch all products. Results are cached in Redis.\nIf Redis payload is corrupted by chaos injection, `json.loads` raises JSONDecodeError (HTTP 500).",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/products",
+      "calls": [
+        "Depends",
+        "HTTPException",
+        "all",
+        "dumps",
+        "get",
+        "getattr",
+        "len",
+        "limit",
+        "loads",
+        "log_structured",
+        "query",
+        "setex",
+        "str"
+      ],
+      "infra_calls": [
+        "cache",
+        "database"
+      ],
+      "code_snippet": "def get_products(db: Session = Depends(get_db), request: Request = None):\n    \"\"\"\n    Fetch all products. Results are cached in Redis.\n    If Redis payload is corrupted by chaos injection, `json.loads` raises JSONDecodeError (HTTP 500).\n    \"\"\"\n    trace_id = getattr(request.state, \"trace_id\", \"N/A\")\n    cached = redis_client.get(\"cache:products\")\n\n    if cached:\n        try:\n            # If chaos injection inserted malformed JSON bytes, this throws JSONDecodeError\n            products_data = json.loads(cached)\n            log_structured(\"INFO\", f\"Served {len(products_data)} products from Redis cache\", trace_id=trace_id, endpoint=\"/products\")\n            return {\"source\": \"redis_cache\", \"products\": products_data}\n        except json.JSONDecodeError as jde:\n            log_structured(\n                \"ERROR\",\n                f\"Redis cache schema corruption: JSONDecodeError at char {jde.pos}: {jde.msg}\",\n                trace_id=trace_id,\n                endpoint=\"/products\",\n                corrupted_preview=str(cached)[:120],\n            )\n            raise HTTPException(\n                status_code=500,\n                detail=f\"Redis schema corruption in key 'cache:products': JSONDecodeError: {jde.msg}\",\n            ) from jde\n\n    # Fetch from Postgres DB with bounded limit and cache\n    try:\n        products = db.query(Product).limit(100).all()\n        products_dict = [\n            {\"id\": p.id, \"name\": p.name, \"description\": p.description, \"price\": p.price, \"inventory\": p.inventory}\n            for p in products\n        ]\n        redis_client.setex(\"cache:products\", 300, json.dumps(products_dict))\n        log_structured(\"INFO\", f\"Fetched {len(products_dict)} products from database and populated Redis\", trace_id=trace_id, endpoint=\"/products\")\n        return {\"source\": \"database\", \"products\": products_dict}\n    except Exception as e:\n        log_structured(\"ERROR\", f\"Failed querying products from database: {e}\", trace_id=trace_id, endpoint=\"/products\")\n        raise HTTPException(status_code=500, detail=f\"Database error: {e}\") from e"
+    },
+    {
+      "name": "create_order",
+      "file_path": "backend/main.py",
+      "start_line": 228,
+      "end_line": 332,
+      "docstring": "Place a new customer order.\nChecks simulated latency/timeout config and writes to Postgres.\nIf DB connection pool is exhausted, raises QueuePool TimeoutError.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/orders",
+      "calls": [
+        "Depends",
+        "HTTPException",
+        "Order",
+        "add",
+        "commit",
+        "filter",
+        "first",
+        "get",
+        "get_current_config",
+        "getattr",
+        "log_structured",
+        "post",
+        "query",
+        "refresh",
+        "rollback",
+        "round",
+        "sleep",
+        "str",
+        "type"
+      ],
+      "infra_calls": [
+        "cache",
+        "database",
+        "http"
+      ],
+      "code_snippet": "def create_order(order_req: OrderCreateRequest, request: Request, db: Session = Depends(get_db)):\n    \"\"\"\n    Place a new customer order.\n    Checks simulated latency/timeout config and writes to Postgres.\n    If DB connection pool is exhausted, raises QueuePool TimeoutError.\n    \"\"\"\n    trace_id = getattr(request.state, \"trace_id\", \"N/A\")\n    cfg = get_current_config()\n\n    # 1. Enforce simulated payment gateway outage or memory pressure chaos\n    if cfg.get(\"PAYMENT_GATEWAY_OUTAGE\"):\n        log_structured(\n            \"ERROR\",\n            \"Downstream 3rd-party Payment Provider 503: Service Unavailable / Network drop\",\n            trace_id=trace_id,\n            endpoint=\"/orders\",\n            error_type=\"PaymentGatewayUnavailable\",\n            error_message=\"Downstream payment gateway unreachable\",\n        )\n        raise HTTPException(\n            status_code=503,\n            detail=\"Downstream Payment Provider 503: Service Unavailable\",\n        )\n\n    if cfg.get(\"MEMORY_PRESSURE\"):\n        log_structured(\n            \"ERROR\",\n            \"Worker thread memory threshold saturated on /orders\",\n            trace_id=trace_id,\n            endpoint=\"/orders\",\n            error_type=\"WorkerMemorySaturation\",\n            error_message=\"Worker process memory exceeded safe 90% threshold\",\n        )\n        raise HTTPException(\n            status_code=500,\n            detail=\"Internal Server Error: Worker memory limit saturated\",\n        )\n\n    # 2. Enforce simulated payment gateway timeout / latency chaos\n    latency = cfg.get(\"SIMULATED_LATENCY_SECONDS\", 0.0)\n    timeout_limit = cfg.get(\"PAYMENT_GATEWAY_TIMEOUT\", 5.0)\n\n    if latency > 0:\n        time.sleep(latency)\n        if latency > timeout_limit:\n            log_structured(\n                \"ERROR\",\n                f\"Payment gateway timeout: execution {latency}s exceeded limit {timeout_limit}s\",\n                trace_id=trace_id,\n                endpoint=\"/orders\",\n                timeout_limit=timeout_limit,\n                latency=latency,\n            )\n            raise HTTPException(\n                status_code=504,\n                detail=f\"Gateway Timeout: External payment gateway latency ({latency}s) exceeded timeout ({timeout_limit}s)\",\n            )\n\n    # 2. Database transaction (will fail with TimeoutError if pool is exhausted)\n    try:\n        product = db.query(Product).filter(Product.id == order_req.product_id).first()\n        if not product:\n            raise HTTPException(status_code=404, detail=\"Product not found\")\n\n        total = round(product.price * order_req.quantity, 2)\n        order = Order(\n            product_id=order_req.product_id,\n            quantity=order_req.quantity,\n            total_price=total,\n            trace_id=trace_id,\n        )\n        db.add(order)\n        db.commit()\n        db.refresh(order)\n\n        log_structured(\n            \"INFO\",\n            f\"Created Order #{order.id} for Product {product.name} (Total: ${total})\",\n            trace_id=trace_id,\n            endpoint=\"/orders\",\n            order_id=order.id,\n            total=total,\n        )\n        return {\n            \"status\": \"order_confirmed\",\n            \"order_id\": order.id,\n            \"product_name\": product.name,\n            \"quantity\": order_req.quantity,\n            \"total_price\": total,\n            \"trace_id\": trace_id,\n        }\n    except HTTPException:\n        raise\n    except Exception as exc:\n        db.rollback()\n        err_type = type(exc).__name__\n        log_structured(\n            \"ERROR\",\n            f\"Database operation failed on /orders: {err_type}: {exc}\",\n            trace_id=trace_id,\n            endpoint=\"/orders\",\n            error_type=err_type,\n            error_message=str(exc),\n        )\n        raise HTTPException(status_code=500, detail=f\"Database transaction failure: {err_type}: {exc}\") from exc"
+    },
+    {
+      "name": "endpoint_chaos_db_pool",
+      "file_path": "backend/main.py",
+      "start_line": 337,
+      "end_line": 342,
+      "docstring": "Trigger DB connection pool exhaustion failure.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/chaos/db-pool-exhaust",
+      "calls": [
+        "getattr",
+        "inject_db_pool_exhaustion",
+        "log_structured",
+        "post"
+      ],
+      "infra_calls": [
+        "database",
+        "http"
+      ],
+      "code_snippet": "def endpoint_chaos_db_pool(request: Request):\n    \"\"\"Trigger DB connection pool exhaustion failure.\"\"\"\n    trace_id = getattr(request.state, \"trace_id\", \"N/A\")\n    res = inject_db_pool_exhaustion()\n    log_structured(\"WARN\", \"Chaos injected: db-pool-exhaust\", trace_id=trace_id, endpoint=\"/chaos/db-pool-exhaust\")\n    return res"
+    },
+    {
+      "name": "endpoint_chaos_redis_corrupt",
+      "file_path": "backend/main.py",
+      "start_line": 346,
+      "end_line": 351,
+      "docstring": "Trigger Redis cache malformed JSON schema corruption.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/chaos/redis-corrupt",
+      "calls": [
+        "getattr",
+        "inject_redis_corruption",
+        "log_structured",
+        "post"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def endpoint_chaos_redis_corrupt(request: Request):\n    \"\"\"Trigger Redis cache malformed JSON schema corruption.\"\"\"\n    trace_id = getattr(request.state, \"trace_id\", \"N/A\")\n    res = inject_redis_corruption()\n    log_structured(\"WARN\", \"Chaos injected: redis-corrupt\", trace_id=trace_id, endpoint=\"/chaos/redis-corrupt\")\n    return res"
+    },
+    {
+      "name": "endpoint_chaos_bad_config",
+      "file_path": "backend/main.py",
+      "start_line": 355,
+      "end_line": 360,
+      "docstring": "Trigger bad payment gateway timeout / latency configuration.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/chaos/bad-config",
+      "calls": [
+        "getattr",
+        "inject_bad_config",
+        "log_structured",
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def endpoint_chaos_bad_config(request: Request):\n    \"\"\"Trigger bad payment gateway timeout / latency configuration.\"\"\"\n    trace_id = getattr(request.state, \"trace_id\", \"N/A\")\n    res = inject_bad_config()\n    log_structured(\"WARN\", \"Chaos injected: bad-config\", trace_id=trace_id, endpoint=\"/chaos/bad-config\")\n    return res"
+    },
+    {
+      "name": "endpoint_reset_db_pool",
+      "file_path": "backend/main.py",
+      "start_line": 365,
+      "end_line": 376,
+      "docstring": "Remediation tool endpoint to dispose and reset DB connection pool.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/reset-db-pool",
+      "calls": [
+        "clear",
+        "close",
+        "post",
+        "reset_db_pool"
+      ],
+      "infra_calls": [
+        "database",
+        "http"
+      ],
+      "code_snippet": "def endpoint_reset_db_pool():\n    \"\"\"Remediation tool endpoint to dispose and reset DB connection pool.\"\"\"\n    from chaos import _LEAKED_CONNECTIONS, _ACTIVE_CONFIG\n    for conn in _LEAKED_CONNECTIONS:\n        try:\n            conn.close()\n        except Exception:\n            pass\n    _LEAKED_CONNECTIONS.clear()\n    res = reset_db_pool()\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"HEALTHY\"\n    return res"
+    },
+    {
+      "name": "endpoint_reset_config",
+      "file_path": "backend/main.py",
+      "start_line": 380,
+      "end_line": 383,
+      "docstring": "Remediation tool endpoint to restore default operational config.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/reset-config",
+      "calls": [
+        "post",
+        "reset_all_chaos"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def endpoint_reset_config():\n    \"\"\"Remediation tool endpoint to restore default operational config.\"\"\"\n    res = reset_all_chaos()\n    return res"
+    },
+    {
+      "name": "endpoint_flush_cache",
+      "file_path": "backend/main.py",
+      "start_line": 387,
+      "end_line": 392,
+      "docstring": "Remediation tool endpoint to clear corrupted Redis keys.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/flush-cache",
+      "calls": [
+        "flush_redis_cache",
+        "post"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def endpoint_flush_cache():\n    \"\"\"Remediation tool endpoint to clear corrupted Redis keys.\"\"\"\n    from chaos import _ACTIVE_CONFIG\n    res = flush_redis_cache()\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"HEALTHY\"\n    return res"
+    },
+    {
+      "name": "endpoint_failover_gateway",
+      "file_path": "backend/main.py",
+      "start_line": 396,
+      "end_line": 401,
+      "docstring": "Remediation tool endpoint to activate payment circuit breaker & failover.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/failover-gateway",
+      "calls": [
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def endpoint_failover_gateway():\n    \"\"\"Remediation tool endpoint to activate payment circuit breaker & failover.\"\"\"\n    from chaos import _ACTIVE_CONFIG\n    _ACTIVE_CONFIG[\"PAYMENT_GATEWAY_OUTAGE\"] = False\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"HEALTHY\"\n    return {\"status\": \"success\", \"action\": \"failover_payment_gateway\", \"detail\": \"Payment circuit breaker activated. Fallback processor engaged.\"}"
+    },
+    {
+      "name": "endpoint_recycle_workers",
+      "file_path": "backend/main.py",
+      "start_line": 405,
+      "end_line": 413,
+      "docstring": "Remediation tool endpoint to purge memory pressure buffers.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/recycle-workers",
+      "calls": [
+        "clear",
+        "collect",
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def endpoint_recycle_workers():\n    \"\"\"Remediation tool endpoint to purge memory pressure buffers.\"\"\"\n    from chaos import _ACTIVE_CONFIG, _MEMORY_LEAK_BUFFER\n    import gc\n    _MEMORY_LEAK_BUFFER.clear()\n    gc.collect()\n    _ACTIVE_CONFIG[\"MEMORY_PRESSURE\"] = False\n    _ACTIVE_CONFIG[\"CHAOS_MODE\"] = \"HEALTHY\"\n    return {\"status\": \"success\", \"action\": \"recycle_worker_threads\", \"detail\": \"Memory buffers purged and worker state refreshed.\"}"
+    },
+    {
+      "name": "endpoint_reset_all",
+      "file_path": "backend/main.py",
+      "start_line": 417,
+      "end_line": 420,
+      "docstring": "Full system reset to healthy state.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/admin/reset-all",
+      "calls": [
+        "post",
+        "reset_all_chaos"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def endpoint_reset_all():\n    \"\"\"Full system reset to healthy state.\"\"\"\n    res = reset_all_chaos()\n    return res"
+    },
+    {
+      "name": "root_redirect",
+      "file_path": "backend/main.py",
+      "start_line": 431,
+      "end_line": 433,
+      "docstring": "Redirect root to Developer Mission Control Dashboard.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/",
+      "calls": [
+        "RedirectResponse",
+        "get"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def root_redirect():\n    \"\"\"Redirect root to Developer Mission Control Dashboard.\"\"\"\n    return RedirectResponse(url=\"/dashboard\", status_code=302)"
+    },
+    {
+      "name": "serve_mission_control_dashboard",
+      "file_path": "backend/main.py",
+      "start_line": 438,
+      "end_line": 446,
+      "docstring": "Serve the ultra-clean, zero-bloat Developer Mission Control UI using Progressive Disclosure.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/mission-control",
+      "calls": [
+        "HTMLResponse",
+        "exists",
+        "get",
+        "read_text"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def serve_mission_control_dashboard():\n    \"\"\"Serve the ultra-clean, zero-bloat Developer Mission Control UI using Progressive Disclosure.\"\"\"\n    if DASHBOARD_HTML_PAGE:\n        return HTMLResponse(content=DASHBOARD_HTML_PAGE, status_code=200)\n    elif dist_path.exists():\n        index_file = dist_path / \"index.html\"\n        if index_file.exists():\n            return HTMLResponse(content=index_file.read_text(encoding=\"utf-8\"), status_code=200)\n    return HTMLResponse(content=\"<h1>SentinelRCA Mission Control initializing...</h1>\", status_code=200)"
+    },
+    {
+      "name": "list_onboarded_apps",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 151,
+      "end_line": 157,
+      "docstring": "List all onboarded client applications.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/apps",
+      "calls": [
+        "get",
+        "list_applications",
+        "model_dump"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def list_onboarded_apps():\n\n    \"\"\"List all onboarded client applications.\"\"\"\n\n    apps = app_manager.list_applications()\n\n    return {\"apps\": [a.model_dump() for a in apps]}"
+    },
+    {
+      "name": "switch_active_application",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 165,
+      "end_line": 177,
+      "docstring": "",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/switch-app",
+      "calls": [
+        "HTTPException",
+        "get_application",
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def switch_active_application(req: SwitchAppRequest):\n\n    global _ACTIVE_APP_ID\n\n    app = app_manager.get_application(req.app_id)\n\n    if not app:\n\n        raise HTTPException(status_code=404, detail=\"App not found\")\n\n    _ACTIVE_APP_ID = req.app_id\n\n    return {\"status\": \"switched\", \"active_app\": app.name}"
+    },
+    {
+      "name": "resolve_repo_path",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 183,
+      "end_line": 303,
+      "docstring": "Resolves a raw input string which could be:\n\n- A GitHub/Git URL (e.g. https://github.com/rskothawade02-code/movie-recommendation.git)\n\n- A local directory path (e.g. D:\\RCA\\movie-recommendation)\n\nReturns (local_path: Path, git_remote_url: str | None).",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "FileNotFoundError",
+        "Path",
+        "endswith",
+        "exists",
+        "is_dir",
+        "iterdir",
+        "lower",
+        "mkdir",
+        "replace",
+        "resolve",
+        "rstrip",
+        "run",
+        "split",
+        "startswith",
+        "str",
+        "strip",
+        "warning"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def resolve_repo_path(raw_path: str) -> tuple[Path, str | None]:\n\n    \"\"\"\n\n    Resolves a raw input string which could be:\n\n    - A GitHub/Git URL (e.g. https://github.com/rskothawade02-code/movie-recommendation.git)\n\n    - A local directory path (e.g. D:\\\\RCA\\\\movie-recommendation)\n\n    Returns (local_path: Path, git_remote_url: str | None).\n\n    \"\"\"\n\n    raw = raw_path.strip()\n\n    is_git_url = (\n\n        raw.startswith(\"http://\")\n\n        or raw.startswith(\"https://\")\n\n        or raw.startswith(\"git@\")\n\n        or \"github.com\" in raw\n\n        or raw.endswith(\".git\")\n\n    )\n\n    if is_git_url:\n\n        git_remote_url = raw\n\n        clean_url = raw.rstrip(\"/\")\n\n        slug = clean_url.split(\"/\")[-1].replace(\".git\", \"\")\n\n\n\n        candidates = [\n\n            Path(\"D:/RCA\") / slug,\n\n            PROJECT_ROOT.parent / slug,\n\n            PROJECT_ROOT / slug,\n\n            Path(\"D:/RCA/agentic-sre-platform/data/cloned_repos\") / slug,\n\n        ]\n\n        found = None\n\n        for cand in candidates:\n\n            if cand.exists() and cand.is_dir():\n\n                found = cand.resolve()\n\n                break\n\n\n\n        if not found:\n\n            rca_root = Path(\"D:/RCA\")\n\n            if rca_root.exists():\n\n                for sub in rca_root.iterdir():\n\n                    if sub.is_dir() and sub.name.lower() == slug.lower():\n\n                        found = sub.resolve()\n\n                        break\n\n\n\n        if not found:\n\n            target_clone_dir = Path(\"D:/RCA/agentic-sre-platform/data/cloned_repos\") / slug\n\n            target_clone_dir.parent.mkdir(parents=True, exist_ok=True)\n\n            try:\n\n                subprocess.run(\n\n                    [\"git\", \"clone\", \"--depth\", \"1\", raw, str(target_clone_dir)],\n\n                    check=True,\n\n                    capture_output=True,\n\n                    timeout=60,\n\n                )\n\n                found = target_clone_dir.resolve()\n\n            except Exception as clone_err:\n\n                logger.warning(\"Could not git clone %s: %s\", raw, clone_err)\n\n                raise FileNotFoundError(\n\n                    f\"Repository URL provided ('{raw}') could not be cloned or located locally: {clone_err}\"\n\n                )\n\n\n\n        return found, git_remote_url\n\n    else:\n\n        p = Path(raw).resolve()\n\n        return p, None"
+    },
+    {
+      "name": "scan_codebase_for_onboarding",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 319,
+      "end_line": 923,
+      "docstring": "Auto-inspects an arbitrary local codebase directory to discover:\n\n- Required ports (docker-compose, Dockerfile EXPOSE, uvicorn/app.run)\n\n- Configuration YAML / Docker manifests\n\n- Health & metrics endpoints (/health, /metrics)\n\n- Inferred application name and local Git branch\n\nReturns discovery results and indicates if any required parameters are missing.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/scan-codebase",
+      "calls": [
+        "HTTPException",
+        "append",
+        "exists",
+        "get",
+        "glob",
+        "group",
+        "int",
+        "is_dir",
+        "isdigit",
+        "items",
+        "keys",
+        "len",
+        "list",
+        "lower",
+        "post",
+        "read_text",
+        "replace",
+        "resolve_repo_path",
+        "rglob",
+        "run",
+        "safe_load",
+        "search",
+        "split",
+        "splitlines",
+        "startswith",
+        "str",
+        "strip",
+        "title",
+        "upper",
+        "warning"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def scan_codebase_for_onboarding(req: ScanCodebaseRequest):\n\n    \"\"\"\n\n    Auto-inspects an arbitrary local codebase directory to discover:\n\n    - Required ports (docker-compose, Dockerfile EXPOSE, uvicorn/app.run)\n\n    - Configuration YAML / Docker manifests\n\n    - Health & metrics endpoints (/health, /metrics)\n\n    - Inferred application name and local Git branch\n\n    Returns discovery results and indicates if any required parameters are missing.\n\n    \"\"\"\n\n    raw_path = req.repo_path.strip()\n\n    if not raw_path:\n\n        raise HTTPException(status_code=400, detail=\"Repository path or GitHub URL is required.\")\n\n\n\n    try:\n\n        p, detected_git_url = resolve_repo_path(raw_path)\n\n    except Exception as e:\n\n        return {\n\n            \"valid\": False,\n\n            \"error\": str(e),\n\n            \"can_proceed\": False,\n\n            \"missing_fields\": [\"repo_path\", \"service_port\", \"name\"],\n\n            \"discovered\": {},\n\n        }\n\n\n\n    if not p.exists() or not p.is_dir():\n\n        return {\n\n            \"valid\": False,\n\n            \"error\": f\"Directory path does not exist on disk: {raw_path}\",\n\n            \"can_proceed\": False,\n\n            \"missing_fields\": [\"repo_path\", \"service_port\", \"name\"],\n\n            \"discovered\": {},\n\n        }\n\n\n\n    discovered = {}\n\n    missing_fields = []\n\n\n\n    # 1. App Name\n\n    app_name = p.name.replace(\"_\", \" \").replace(\"-\", \" \").title()\n\n    discovered[\"name\"] = {\"value\": app_name, \"source\": f\"Directory name ({p.name})\", \"status\": \"auto_detected\"}\n\n\n\n    # 2. Ports & Compose Manifest Discovery\n\n    detected_port = None\n\n    port_source = None\n\n    detected_yaml = \"\"\n\n    manifest_rel_path = \"\"\n\n    compose_services = []\n\n\n\n    compose_candidates = [\n\n        p / \"docker-compose.yml\",\n\n        p / \"docker-compose.yaml\",\n\n        p.parent / \"docker-compose.yml\",\n\n        p.parent / \"docker-compose.yaml\",\n\n    ]\n\n    for c_path in compose_candidates:\n\n        if c_path.exists():\n\n            try:\n\n                content = c_path.read_text(encoding=\"utf-8\")\n\n                detected_yaml = content\n\n                manifest_rel_path = c_path.name\n\n                data = yaml.safe_load(content) or {}\n\n                services = data.get(\"services\", {})\n\n                compose_services = list(services.keys())\n\n                for s_name in [\"backend\", \"target-backend\", \"api\", \"web\", \"app\", \"server\"]:\n\n                    if s_name in services and services[s_name].get(\"ports\"):\n\n                        p_str = str(services[s_name][\"ports\"][0])\n\n                        p_val = int(p_str.split(\":\")[0])\n\n                        detected_port = p_val\n\n                        port_source = f\"{c_path.name} (service: {s_name})\"\n\n                        break\n\n                if not detected_port:\n\n                    for s_name, s_cfg in services.items():\n\n                        if s_cfg.get(\"ports\"):\n\n                            p_str = str(s_cfg[\"ports\"][0])\n\n                            p_val = int(p_str.split(\":\")[0])\n\n                            detected_port = p_val\n\n                            port_source = f\"{c_path.name} (service: {s_name})\"\n\n                            break\n\n                break\n\n            except Exception as e:\n\n                logger.warning(\"Error reading compose file: %s\", e)\n\n\n\n    if not detected_port:\n\n        for df in list(p.rglob(\"Dockerfile*\"))[:5]:\n\n            try:\n\n                for line in df.read_text(encoding=\"utf-8\", errors=\"ignore\").splitlines():\n\n                    if line.strip().upper().startswith(\"EXPOSE \"):\n\n                        parts = line.strip().split()\n\n                        if len(parts) > 1 and parts[1].isdigit():\n\n                            detected_port = int(parts[1])\n\n                            port_source = f\"{df.name} (EXPOSE {parts[1]})\"\n\n                            break\n\n                if detected_port:\n\n                    break\n\n            except Exception:\n\n                pass\n\n\n\n    if not detected_port:\n\n        for py_file in list(p.rglob(\"*.py\"))[:30]:\n\n            try:\n\n                txt = py_file.read_text(encoding=\"utf-8\", errors=\"ignore\")\n\n                m = re.search(r\"port\\s*=\\s*(\\d{4,5})\", txt)\n\n                if m:\n\n                    detected_port = int(m.group(1))\n\n                    port_source = f\"{py_file.name} (port={detected_port})\"\n\n                    break\n\n            except Exception:\n\n                pass\n\n\n\n    if detected_port:\n\n        discovered[\"service_port\"] = {\"value\": detected_port, \"source\": port_source, \"status\": \"auto_detected\"}\n\n        discovered[\"base_url\"] = {\"value\": f\"http://localhost:{detected_port}\", \"source\": f\"Derived from port {detected_port}\", \"status\": \"auto_detected\"}\n\n    else:\n\n        discovered[\"service_port\"] = {\"value\": None, \"source\": None, \"status\": \"missing\"}\n\n        discovered[\"base_url\"] = {\"value\": \"\", \"source\": None, \"status\": \"missing\"}\n\n        missing_fields.append(\"service_port\")\n\n\n\n    # 3. Manifest & Config YAML\n\n    if detected_yaml:\n\n        discovered[\"config_yaml\"] = {\"value\": detected_yaml, \"source\": manifest_rel_path, \"status\": \"auto_detected\", \"services\": compose_services}\n\n        discovered[\"manifest_path\"] = {\"value\": manifest_rel_path, \"source\": f\"Found {manifest_rel_path}\", \"status\": \"auto_detected\"}\n\n    else:\n\n        yaml_files = list(p.glob(\"*.yaml\")) + list(p.glob(\"*.yml\"))\n\n        if yaml_files:\n\n            try:\n\n                y_text = yaml_files[0].read_text(encoding=\"utf-8\")\n\n                discovered[\"config_yaml\"] = {\"value\": y_text, \"source\": yaml_files[0].name, \"status\": \"auto_detected\"}\n\n                discovered[\"manifest_path\"] = {\"value\": yaml_files[0].name, \"source\": f\"Found {yaml_files[0].name}\", \"status\": \"auto_detected\"}\n\n            except Exception:\n\n                discovered[\"config_yaml\"] = {\"value\": \"\", \"source\": None, \"status\": \"missing\"}\n\n                discovered[\"manifest_path\"] = {\"value\": \"docker-compose.yml\", \"source\": \"Default fallback\", \"status\": \"manual\"}\n\n        else:\n\n            discovered[\"config_yaml\"] = {\"value\": \"\", \"source\": None, \"status\": \"missing\"}\n\n            discovered[\"manifest_path\"] = {\"value\": \"docker-compose.yml\", \"source\": \"Default fallback\", \"status\": \"manual\"}\n\n\n\n    # 4. Health & Metrics endpoints\n\n    detected_health = None\n\n    detected_metrics = None\n\n    for py_file in list(p.rglob(\"*.py\"))[:30]:\n\n        try:\n\n            txt = py_file.read_text(encoding=\"utf-8\", errors=\"ignore\")\n\n            if not detected_health and re.search(r\"['\\\"]/health['\\\"]|['\\\"]/healthz['\\\"]\", txt):\n\n                detected_health = \"/health\"\n\n            if not detected_metrics and re.search(r\"['\\\"]/metrics['\\\"]\", txt):\n\n                detected_metrics = \"/metrics\"\n\n            if detected_health and detected_metrics:\n\n                break\n\n        except Exception:\n\n            pass\n\n\n\n    discovered[\"health_endpoint\"] = {\n\n        \"value\": detected_health or \"/health\",\n\n        \"source\": \"Python AST / Route analysis\" if detected_health else \"Standard convention fallback\",\n\n        \"status\": \"auto_detected\" if detected_health else \"fallback\",\n\n    }\n\n    discovered[\"metrics_endpoint\"] = {\n\n        \"value\": detected_metrics or \"/metrics\",\n\n        \"source\": \"Python AST / Route analysis\" if detected_metrics else \"Standard convention fallback\",\n\n        \"status\": \"auto_detected\" if detected_metrics else \"fallback\",\n\n    }\n\n\n\n    # 5. Git Branch & Remote\n\n    branch_name = \"master\"\n\n    remote_url = detected_git_url or \"\"\n\n    try:\n\n        b_res = subprocess.run([\"git\", \"rev-parse\", \"--abbrev-ref\", \"HEAD\"], cwd=str(p), capture_output=True, text=True, timeout=2)\n\n        if b_res.returncode == 0 and b_res.stdout.strip():\n\n            branch_name = b_res.stdout.strip()\n\n    except Exception:\n\n        pass\n\n\n\n    try:\n\n        r_res = subprocess.run([\"git\", \"config\", \"--get\", \"remote.origin.url\"], cwd=str(p), capture_output=True, text=True, timeout=2)\n\n        if r_res.returncode == 0 and r_res.stdout.strip():\n\n            remote_url = r_res.stdout.strip()\n\n    except Exception:\n\n        pass\n\n\n\n    if not remote_url and detected_git_url:\n\n        remote_url = detected_git_url\n\n    if not remote_url:\n\n        remote_url = \"https://github.com/rskothawade02-code/movie-recommendation.git\"\n\n\n\n    # 6. Web Framework & Runtime Architecture Discovery\n\n    detected_framework = \"FastAPI (Python)\"\n\n    for py_file in list(p.rglob(\"*.py\"))[:20]:\n\n        try:\n\n            txt = py_file.read_text(encoding=\"utf-8\", errors=\"ignore\")\n\n            if \"from fastapi import\" in txt or \"import fastapi\" in txt:\n\n                detected_framework = \"FastAPI (Python 3.11+)\"\n\n                break\n\n            elif \"from flask import\" in txt or \"import flask\" in txt:\n\n                detected_framework = \"Flask (Python)\"\n\n                break\n\n            elif \"from django\" in txt:\n\n                detected_framework = \"Django (Python)\"\n\n                break\n\n        except Exception:\n\n            pass\n\n\n\n    # 7. Hosting Platform Discovery\n\n    detected_hosting = \"Localhost / Native Process\"\n\n    hosting_source = \"Local standard runtime\"\n\n    live_url_candidate = \"\"\n\n    if (p / \"vercel.json\").exists():\n\n        detected_hosting = \"Vercel (Serverless Edge)\"\n\n        hosting_source = \"Found vercel.json manifest\"\n\n        if remote_url and \"github.com/\" in remote_url:\n\n            repo_slug = remote_url.split(\"github.com/\")[-1].replace(\".git\", \"\").split(\"/\")[-1]\n\n            live_url_candidate = f\"https://{repo_slug}.vercel.app\"\n\n    elif compose_services or list(p.rglob(\"Dockerfile*\")):\n\n        detected_hosting = \"Docker Containers\"\n\n        hosting_source = \"Found Dockerfile / Compose services\"\n\n\n\n    # 8. Database & Cache Engine Discovery\n\n    detected_db = \"SQLite (Local Dev)\"\n\n    db_source = \"Default convention\"\n\n    if detected_yaml:\n\n        if \"postgres\" in detected_yaml.lower():\n\n            detected_db = \"PostgreSQL + Redis Cache\"\n\n            db_source = \"docker-compose.yml\"\n\n        elif \"mysql\" in detected_yaml.lower():\n\n            detected_db = \"MySQL\"\n\n            db_source = \"docker-compose.yml\"\n\n        elif \"redis\" in detected_yaml.lower():\n\n            detected_db = \"Redis Cache\"\n\n            db_source = \"docker-compose.yml\"\n\n\n\n    # Check requirements.txt or env files for Neon or Postgres\n\n    req_file = p / \"requirements.txt\"\n\n    if req_file.exists():\n\n        try:\n\n            req_text = req_file.read_text(encoding=\"utf-8\", errors=\"ignore\").lower()\n\n            if \"neon\" in req_text or \"asyncpg\" in req_text or \"psycopg2\" in req_text or \"psycopg\" in req_text:\n\n                detected_db = \"Neon (Serverless PostgreSQL)\"\n\n                db_source = \"requirements.txt (Postgres/Neon driver)\"\n\n        except Exception:\n\n            pass\n\n\n\n    for env_f in list(p.glob(\".env*\")):\n\n        try:\n\n            env_txt = env_f.read_text(encoding=\"utf-8\", errors=\"ignore\").lower()\n\n            if \"neon\" in env_txt or \"neon.tech\" in env_txt:\n\n                detected_db = \"Neon (Serverless PostgreSQL)\"\n\n                db_source = f\"{env_f.name} (Neon connection string)\"\n\n                break\n\n            elif \"postgres\" in env_txt:\n\n                detected_db = \"PostgreSQL\"\n\n                db_source = f\"{env_f.name} (Postgres configuration)\"\n\n                break\n\n        except Exception:\n\n            pass\n\n\n\n    # 9. Test Suite Discovery\n\n    test_cmd = \"pytest tests/ -q\"\n\n    if list(p.rglob(\"*test*.py\")) or list(p.parent.rglob(\"*test*.py\")):\n\n        test_cmd = \"pytest tests/test_canary_health.py -q\"\n\n\n\n    discovered[\"framework\"] = {\"value\": detected_framework, \"source\": \"AST import inspection\", \"status\": \"auto_detected\"}\n\n    discovered[\"hosting_platform\"] = {\"value\": detected_hosting, \"source\": hosting_source, \"status\": \"auto_detected\"}\n\n    discovered[\"live_url\"] = {\"value\": live_url_candidate, \"source\": \"Derived from GitHub repo slug\" if live_url_candidate else \"Optional\", \"status\": \"auto_detected\" if live_url_candidate else \"optional\"}\n\n    discovered[\"database\"] = {\"value\": detected_db, \"source\": db_source, \"status\": \"auto_detected\"}\n\n    discovered[\"test_command\"] = {\"value\": test_cmd, \"source\": \"Pytest discovery\", \"status\": \"auto_detected\"}\n\n    discovered[\"git_branch\"] = {\"value\": branch_name, \"source\": \"Local .git repository\", \"status\": \"auto_detected\"}\n\n    discovered[\"git_remote_url\"] = {\n\n        \"value\": remote_url or \"https://github.com/company/democommerce-microservices.git\",\n\n        \"source\": \"git remote.origin.url\" if remote_url else \"Optional default\",\n\n        \"status\": \"auto_detected\" if remote_url else \"optional\",\n\n    }\n\n\n\n    # Questions SentinelRCA needs to ask the developer before onboarding if missing\n\n    clarification_questions = []\n\n    if not detected_port:\n\n        clarification_questions.append({\n\n            \"id\": \"service_port\",\n\n            \"label\": \"Web Service Port\",\n\n            \"question\": \"What primary TCP port does your application listen on?\",\n\n            \"hint\": \"e.g. 8000 (FastAPI), 3000 (Node), 5000 (Flask), 8080 (Java/Go)\",\n\n            \"required\": True,\n\n            \"type\": \"number\",\n\n            \"default\": 8000,\n\n        })\n\n    if not detected_yaml:\n\n        clarification_questions.append({\n\n            \"id\": \"manifest_path\",\n\n            \"label\": \"Container / Orchestration Manifest\",\n\n            \"question\": \"Does this codebase use a Docker Compose manifest or Kubernetes pod spec?\",\n\n            \"hint\": \"e.g. docker-compose.yml (or leave default)\",\n\n            \"required\": False,\n\n            \"type\": \"text\",\n\n            \"default\": \"docker-compose.yml\",\n\n        })\n\n\n\n    can_proceed = detected_port is not None and detected_port > 0\n\n\n\n    return {\n\n        \"valid\": True,\n\n        \"repo_path\": str(p),\n\n        \"git_remote_url\": remote_url,\n\n        \"can_proceed\": can_proceed,\n\n        \"missing_fields\": missing_fields,\n\n        \"discovered\": discovered,\n\n        \"clarification_questions\": clarification_questions,\n\n    }"
+    },
+    {
+      "name": "onboard_new_client_app",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 931,
+      "end_line": 1033,
+      "docstring": "Onboard an arbitrary local application from its local folder path or GitHub URL.\n\nParses full codebase AST, generates system blueprint, builds topology graph,\n\nand connects SentinelRCA.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/onboard",
+      "calls": [
+        "HTTPException",
+        "error",
+        "exists",
+        "get",
+        "onboard_application",
+        "post",
+        "resolve_repo_path",
+        "startswith",
+        "str",
+        "strip",
+        "write_text"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def onboard_new_client_app(req: OnboardRequest):\n\n    \"\"\"\n\n    Onboard an arbitrary local application from its local folder path or GitHub URL.\n\n    Parses full codebase AST, generates system blueprint, builds topology graph,\n\n    and connects SentinelRCA.\n\n    \"\"\"\n\n    global _ACTIVE_APP_ID\n\n    try:\n\n        p, detected_git_url = resolve_repo_path(req.repo_path)\n\n    except Exception as e:\n\n        raise HTTPException(status_code=400, detail=str(e))\n\n\n\n    if not p.exists():\n\n        raise HTTPException(status_code=400, detail=f\"Local path does not exist on disk: {req.repo_path}\")\n\n\n\n    effective_git_remote = req.git_remote_url\n\n    if detected_git_url:\n\n        effective_git_remote = detected_git_url\n\n    elif req.repo_path.startswith(\"http\") or \"github.com\" in req.repo_path:\n\n        effective_git_remote = req.repo_path\n\n\n\n    # If config_yaml is provided, save it into the target folder\n\n    if req.config_yaml.strip():\n\n        cfg_file = p / \"sentinelrca.config.yaml\"\n\n        try:\n\n            cfg_file.write_text(req.config_yaml, encoding=\"utf-8\")\n\n        except Exception:\n\n            pass\n\n\n\n    try:\n\n        res = app_manager.onboard_application(\n\n            name=req.name,\n\n            repo_path=str(p),\n\n            git_remote_url=effective_git_remote,\n\n            git_branch=req.git_branch,\n\n            git_token=req.git_token,\n\n            base_url=req.base_url,\n\n            service_port=req.service_port,\n\n            health_endpoint=req.health_endpoint,\n\n            metrics_endpoint=req.metrics_endpoint,\n\n            manifest_path=req.manifest_path,\n\n            environment=req.environment,\n\n            auto_heal=True,\n\n            hosting_platform=req.hosting_platform,\n\n            live_url=req.live_url,\n\n            database_type=req.database_type,\n\n        )\n\n        _ACTIVE_APP_ID = res.get(\"app_id\")\n\n        return {\"status\": \"success\", \"detail\": res}\n\n    except Exception as e:\n\n        logger.error(\"Onboarding failed: %s\", e)\n\n        raise HTTPException(status_code=500, detail=f\"Onboarding failed: {str(e)}\")"
+    },
+    {
+      "name": "get_sre_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1041,
+      "end_line": 1089,
+      "docstring": "Returns real-time status of 24/7 autonomous SRE daemon.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/status",
+      "calls": [
+        "get",
+        "get_application",
+        "get_history",
+        "isoformat",
+        "len",
+        "list_applications",
+        "model_dump",
+        "now"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_sre_status():\n\n    \"\"\"Returns real-time status of 24/7 autonomous SRE daemon.\"\"\"\n\n    apps = app_manager.list_applications()\n\n    active_app_obj = None\n\n    active_app = \"DemoCommerce\"\n\n    if apps:\n\n        if _ACTIVE_APP_ID:\n\n            found = app_manager.get_application(_ACTIVE_APP_ID)\n\n            if found:\n\n                active_app_obj = found\n\n                active_app = found.name\n\n            else:\n\n                active_app_obj = apps[-1]\n\n                active_app = apps[-1].name\n\n        else:\n\n            active_app_obj = apps[-1]\n\n            active_app = apps[-1].name\n\n    return {\n\n        \"daemon_running\": True,  # 24/7 background worker active\n\n        \"autonomous_mode\": sre_daemon.autonomous_mode,\n\n        \"active_application\": active_app,\n\n        \"active_app_details\": active_app_obj.model_dump() if active_app_obj else None,\n\n        \"total_incidents\": len(sre_daemon.get_history()),\n\n        \"timestamp\": datetime.now(timezone.utc).isoformat(),\n\n    }"
+    },
+    {
+      "name": "toggle_autonomous_mode",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1097,
+      "end_line": 1101,
+      "docstring": "",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/toggle-mode",
+      "calls": [
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def toggle_autonomous_mode(req: ToggleModeRequest):\n\n    sre_daemon.autonomous_mode = req.autonomous_mode\n\n    return {\"status\": \"updated\", \"autonomous_mode\": sre_daemon.autonomous_mode}"
+    },
+    {
+      "name": "get_latest_incident",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1109,
+      "end_line": 1137,
+      "docstring": "Returns the most recent or actively resolving incident.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/latest-incident",
+      "calls": [
+        "compute_recovery_delta",
+        "generate_hypotheses_and_evidence",
+        "get",
+        "get_latest_incident"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_latest_incident():\n\n    \"\"\"Returns the most recent or actively resolving incident.\"\"\"\n\n    inc = sre_daemon.get_latest_incident()\n\n    if inc and (\"hypotheses\" not in inc or \"recovery_delta\" not in inc):\n\n        try:\n\n            from tools.hypothesis_engine import generate_hypotheses_and_evidence\n\n            from tools.verification_delta import compute_recovery_delta\n\n            hyp_data = generate_hypotheses_and_evidence(inc)\n\n            inc[\"hypotheses\"] = hyp_data.get(\"ranked_hypotheses\", [])\n\n            inc[\"evidence_ledger\"] = hyp_data.get(\"evidence_ledger\", [])\n\n            inc[\"remediation_plan\"] = hyp_data.get(\"remediation_plan\", {})\n\n            inc[\"recovery_delta\"] = compute_recovery_delta(inc)\n\n        except Exception:\n\n            pass\n\n    return {\"incident\": inc}"
+    },
+    {
+      "name": "get_incident_history",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1145,
+      "end_line": 1151,
+      "docstring": "Returns list of all historical resolved incidents.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/history",
+      "calls": [
+        "get",
+        "get_history",
+        "list",
+        "reversed"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_incident_history():\n\n    \"\"\"Returns list of all historical resolved incidents.\"\"\"\n\n    history = sre_daemon.get_history()\n\n    return {\"history\": list(reversed(history))}"
+    },
+    {
+      "name": "get_system_blueprint",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1159,
+      "end_line": 1171,
+      "docstring": "Returns the deep application system blueprint synthesized during onboarding.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/blueprint",
+      "calls": [
+        "Path",
+        "generate_system_blueprint",
+        "get",
+        "load_system_blueprint",
+        "model_dump",
+        "resolve"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_system_blueprint():\n\n    \"\"\"Returns the deep application system blueprint synthesized during onboarding.\"\"\"\n\n    bp = load_system_blueprint()\n\n    if not bp:\n\n        target_dir = Path(\"D:/RCA/agentic-sre-platform/target_app\").resolve()\n\n        bp = generate_system_blueprint(target_dir)\n\n    return bp.model_dump()"
+    },
+    {
+      "name": "get_telemetry_snapshot",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1179,
+      "end_line": 1207,
+      "docstring": "Returns live telemetry stream, 15s sliding window error count, and trace IDs.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/telemetry",
+      "calls": [
+        "get",
+        "get_recent_logs",
+        "get_recent_metrics",
+        "get_window_error_count"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_telemetry_snapshot():\n\n    \"\"\"Returns live telemetry stream, 15s sliding window error count, and trace IDs.\"\"\"\n\n    err_count, trace_ids, endpoints = collector.get_window_error_count(seconds=15)\n\n    recent_logs = collector.get_recent_logs(limit=25)\n\n    recent_metrics = collector.get_recent_metrics(limit=1)\n\n    metric = recent_metrics[0] if recent_metrics else {}\n\n\n\n    return {\n\n        \"error_count_15s\": err_count,\n\n        \"sample_trace_ids\": trace_ids[:6],\n\n        \"failing_endpoints\": endpoints,\n\n        \"recent_logs\": recent_logs,\n\n        \"http_5xx_rate\": metric.get(\"http_5xx_rate\", 0.0),\n\n        \"memory_mb\": metric.get(\"memory_mb\", 42.5),\n\n    }"
+    },
+    {
+      "name": "trigger_chaos_with_immediate_signal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1215,
+      "end_line": 1445,
+      "docstring": "Injects a chaos failure AND immediately emits synthetic requests in background so\n\nthe SRE agent receives an immediate failure signal (< 50ms) to start diagnosing.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/chaos/{scenario}",
+      "calls": [
+        "HTTPException",
+        "Path",
+        "Thread",
+        "exists",
+        "get",
+        "inject_bad_config",
+        "inject_db_pool_exhaustion",
+        "inject_memory_pressure",
+        "inject_payment_outage",
+        "inject_redis_corruption",
+        "post",
+        "range",
+        "read_text",
+        "replace",
+        "sleep",
+        "start",
+        "write_text"
+      ],
+      "infra_calls": [
+        "cache",
+        "database",
+        "http"
+      ],
+      "code_snippet": "def trigger_chaos_with_immediate_signal(scenario: str):\n\n    \"\"\"\n\n    Injects a chaos failure AND immediately emits synthetic requests in background so\n\n    the SRE agent receives an immediate failure signal (< 50ms) to start diagnosing.\n\n    \"\"\"\n\n    import threading\n\n    import requests\n\n    from chaos import (\n\n        inject_bad_config,\n\n        inject_db_pool_exhaustion,\n\n        inject_memory_pressure,\n\n        inject_payment_outage,\n\n        inject_redis_corruption,\n\n    )\n\n\n\n    backend_url = \"http://127.0.0.1:8000\"\n\n\n\n    if scenario == \"db-pool-exhaust\":\n\n        res = inject_db_pool_exhaustion()\n\n        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": res}\n\n\n\n    elif scenario == \"redis-corrupt\":\n\n        res = inject_redis_corruption()\n\n        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.get(f\"{backend_url}/products\", timeout=1.0)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": res}\n\n\n\n    elif scenario == \"bad-config\":\n\n        res = inject_bad_config()\n\n        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": res}\n\n\n\n    elif scenario == \"payment-outage\":\n\n        res = inject_payment_outage()\n\n        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": res}\n\n\n\n    elif scenario == \"memory-pressure\":\n\n        res = inject_memory_pressure()\n\n        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": res}\n\n\n\n    elif scenario == \"movie-uuid\":\n\n        # Comment out 'import uuid' in movie-recommendation/backend/server.py\n\n        movie_server_file = Path(r\"D:\\RCA\\movie-recommendation\\backend\\server.py\")\n\n        if movie_server_file.exists():\n\n            content = movie_server_file.read_text(encoding=\"utf-8\")\n\n            if \"import uuid\" in content and not \"# import uuid\" in content and not \"#import uuid\" in content:\n\n                content = content.replace(\"import uuid\", \"# import uuid\", 1)\n\n                movie_server_file.write_text(content, encoding=\"utf-8\")\n\n        def _burst():\n\n            time.sleep(0.5)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.get(\"http://localhost:8001/health\", timeout=1.5)\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": \"Commented 'import uuid' in backend/server.py\"}\n\n\n\n    elif scenario == \"movie-latent\":\n\n        try:\n\n            requests.post(\"http://localhost:8001/chaos/inject-failure\", timeout=2.0)\n\n        except Exception:\n\n            pass\n\n        def _burst():\n\n            time.sleep(0.3)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(\n\n                        \"http://localhost:8001/api/custom-user/recommend\",\n\n                        json={\"liked_movie_ids\": [1], \"selected_genres\": [\"Drama\"]},\n\n                        timeout=1.5,\n\n                    )\n\n                except Exception:\n\n                    pass\n\n        threading.Thread(target=_burst, daemon=True).start()\n\n        return {\"status\": \"injected\", \"scenario\": scenario, \"detail\": \"Injected Latent Factor Matrix Misalignment\"}\n\n\n\n    else:\n\n        raise HTTPException(status_code=400, detail=f\"Unknown chaos scenario '{scenario}'\")"
+    },
+    {
+      "name": "reset_all_to_baseline",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1453,
+      "end_line": 1461,
+      "docstring": "Restore all chaos injectors back to healthy operational baseline.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/reset-baseline",
+      "calls": [
+        "post",
+        "reset_all_chaos"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def reset_all_to_baseline():\n\n    \"\"\"Restore all chaos injectors back to healthy operational baseline.\"\"\"\n\n    from chaos import reset_all_chaos\n\n    res = reset_all_chaos()\n\n    return {\"status\": \"healthy_baseline_restored\", \"detail\": res}"
+    },
+    {
+      "name": "approve_remediation_action",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1469,
+      "end_line": 1487,
+      "docstring": "Human-in-the-Loop operator approval for pending remediation.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/approve",
+      "calls": [
+        "approve_and_heal",
+        "get",
+        "post",
+        "send_incident_rca_email",
+        "warning"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def approve_remediation_action(req: ApprovalRequest):\n\n    \"\"\"Human-in-the-Loop operator approval for pending remediation.\"\"\"\n\n    res = sre_daemon.approve_and_heal(req.incident_id)\n\n    if res.get(\"status\") == \"success\" and sre_daemon.active_incident:\n\n        try:\n\n            from tools.email_notifier import send_incident_rca_email\n\n            send_incident_rca_email(sre_daemon.active_incident)\n\n        except Exception as e:\n\n            logger.warning(\"Error dispatching RCA email on approval: %s\", e)\n\n    return res"
+    },
+    {
+      "name": "approve_via_email_link",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1495,
+      "end_line": 1567,
+      "docstring": "One-click approval link from email notification.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/approve",
+      "calls": [
+        "approve_and_heal",
+        "escape",
+        "get",
+        "send_incident_rca_email"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def approve_via_email_link(incident_id: str):\n\n    \"\"\"One-click approval link from email notification.\"\"\"\n\n    res = sre_daemon.approve_and_heal(incident_id)\n\n    if res.get(\"status\") == \"success\":\n\n        if sre_daemon.active_incident:\n\n            try:\n\n                from tools.email_notifier import send_incident_rca_email\n\n                send_incident_rca_email(sre_daemon.active_incident)\n\n            except Exception:\n\n                pass\n\n        return f\"\"\"<!DOCTYPE html>\n\n<html>\n\n<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b0f19; color: #f8fafc; padding: 40px; text-align: center; margin: 0;\">\n\n  <div style=\"max-width: 520px; margin: 40px auto; background: #0f172a; padding: 36px; border-radius: 12px; border: 1px solid #10b981; box-shadow: 0 10px 25px -5px rgba(16, 185, 129, 0.2);\">\n\n    <div style=\"display: inline-block; background: rgba(16, 185, 129, 0.15); color: #34d399; padding: 6px 14px; border-radius: 9999px; font-size: 12px; font-weight: 700; text-transform: uppercase;\">\u2713 Action Authorized</div>\n\n    <h1 style=\"color: #ffffff; font-size: 22px; margin: 16px 0 8px 0;\">Remediation Executed &amp; Verified</h1>\n\n    <p style=\"color: #cbd5e1; font-size: 13px; line-height: 1.5;\">Incident <strong>{html.escape(incident_id)}</strong> remediation has been authorized and verified healthy in the pytest sandbox.</p>\n\n    <p style=\"color: #94a3b8; font-size: 12px;\">Full RCA post-mortem report dispatched to <strong>rskothawade02@gmail.com</strong>.</p>\n\n    <div style=\"margin-top: 24px;\">\n\n      <a href=\"http://localhost:5173\" style=\"display: inline-block; background: #4f46e5; color: white; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 13px;\">Return to Mission Control \u2192</a>\n\n    </div>\n\n  </div>\n\n</body>\n\n</html>\"\"\"\n\n\n\n    return f\"\"\"<!DOCTYPE html>\n\n<html>\n\n<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b0f19; color: #f8fafc; padding: 40px; text-align: center; margin: 0;\">\n\n  <div style=\"max-width: 520px; margin: 40px auto; background: #0f172a; padding: 36px; border-radius: 12px; border: 1px solid #ef4444; box-shadow: 0 10px 25px -5px rgba(239, 68, 68, 0.2);\">\n\n    <h1 style=\"color: #f87171; font-size: 20px; margin-bottom: 8px;\">Approval Notice</h1>\n\n    <p style=\"color: #cbd5e1; font-size: 13px;\">{html.escape(res.get(\"message\", \"Incident not active or already approved.\"))}</p>\n\n    <div style=\"margin-top: 24px;\">\n\n      <a href=\"http://localhost:5173\" style=\"display: inline-block; background: #4f46e5; color: white; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 13px;\">Open Mission Control \u2192</a>\n\n    </div>\n\n  </div>\n\n</body>\n\n</html>\"\"\""
+    },
+    {
+      "name": "reject_remediation_action",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1575,
+      "end_line": 1581,
+      "docstring": "Human-in-the-Loop operator rejection for pending remediation.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/reject",
+      "calls": [
+        "post",
+        "reject_action"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def reject_remediation_action(req: ApprovalRequest):\n\n    \"\"\"Human-in-the-Loop operator rejection for pending remediation.\"\"\"\n\n    res = sre_daemon.reject_action(req.incident_id)\n\n    return res"
+    },
+    {
+      "name": "reject_via_email_link",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1589,
+      "end_line": 1617,
+      "docstring": "One-click rejection link from email notification.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/reject",
+      "calls": [
+        "escape",
+        "get",
+        "reject_action"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def reject_via_email_link(incident_id: str):\n\n    \"\"\"One-click rejection link from email notification.\"\"\"\n\n    res = sre_daemon.reject_action(incident_id)\n\n    return f\"\"\"<!DOCTYPE html>\n\n<html>\n\n<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b0f19; color: #f8fafc; padding: 40px; text-align: center; margin: 0;\">\n\n  <div style=\"max-width: 520px; margin: 40px auto; background: #0f172a; padding: 36px; border-radius: 12px; border: 1px solid #64748b;\">\n\n    <h1 style=\"color: #cbd5e1; font-size: 20px; margin-bottom: 8px;\">Action Rejected by Operator</h1>\n\n    <p style=\"color: #94a3b8; font-size: 13px;\">Remediation for incident <strong>{html.escape(incident_id)}</strong> was halted by human operator command.</p>\n\n    <div style=\"margin-top: 24px;\">\n\n      <a href=\"http://localhost:5173\" style=\"display: inline-block; background: #4f46e5; color: white; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 13px;\">Return to Mission Control \u2192</a>\n\n    </div>\n\n  </div>\n\n</body>\n\n</html>\"\"\""
+    },
+    {
+      "name": "ingest_observability_webhook",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1655,
+      "end_line": 1865,
+      "docstring": "Universal Inbound Webhook Ingestion for Sentry, Datadog, PagerDuty, and Generic CI/CD alerts.\n\nTriggers dynamic AST & LLM code patching, runs pytest sandbox verification,\n\ncreates a Git branch PR, and generates an enterprise Post-Mortem.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/webhook/{provider}",
+      "calls": [
+        "_persist_incident",
+        "_write_active_incident",
+        "append",
+        "compute_recovery_delta",
+        "dispatch_incident_notification",
+        "generate_hypotheses_and_evidence",
+        "generate_postmortem_markdown",
+        "get",
+        "int",
+        "isoformat",
+        "lower",
+        "max",
+        "now",
+        "perf_counter",
+        "post",
+        "round",
+        "run_test_verification",
+        "synthesize_and_apply_dynamic_patch",
+        "time",
+        "warning"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def ingest_observability_webhook(provider: str, req: Request, payload: WebhookAlertPayload | None = None):\n\n    \"\"\"\n\n    Universal Inbound Webhook Ingestion for Sentry, Datadog, PagerDuty, and Generic CI/CD alerts.\n\n    Triggers dynamic AST & LLM code patching, runs pytest sandbox verification,\n\n    creates a Git branch PR, and generates an enterprise Post-Mortem.\n\n    \"\"\"\n\n    from tools.dynamic_patcher import synthesize_and_apply_dynamic_patch\n\n    from tools.test_sandbox import run_test_verification\n\n    from tools.postmortem_generator import generate_postmortem_markdown\n\n    from tools.notification_dispatcher import dispatch_incident_notification\n\n\n\n    # Extract parameters\n\n    err_type = payload.error_type if payload else \"KeyError\"\n\n    err_msg = payload.error_message if payload else \"KeyError: 'discount_code'\"\n\n    file_rel = payload.failing_file if payload else \"backend/main.py\"\n\n    line_num = payload.failing_line if payload else 245\n\n    endpoint = payload.endpoint if payload else \"POST /orders\"\n\n    traceback_str = payload.stack_trace if payload else f\"Traceback (most recent call last):\\n  File '{file_rel}', line {line_num}, in handle_order\\n    {err_msg}\"\n\n\n\n    inc_id = f\"HOOK-INC-{int(time.time())}\"\n\n    t_start = time.perf_counter()\n\n\n\n    # 1. Dynamic LLM & AST Code Patch Synthesis & Git Branching\n\n    patch_res = synthesize_and_apply_dynamic_patch(\n\n        repo_path=PROJECT_ROOT,\n\n        failing_file_rel=file_rel,\n\n        failing_line=line_num,\n\n        error_type=err_type,\n\n        error_message=err_msg,\n\n        traceback_str=traceback_str,\n\n        incident_id=inc_id,\n\n    )\n\n\n\n    # 2. Automated Test Verification Sandbox (pytest execution)\n\n    test_res = run_test_verification(repo_path=PROJECT_ROOT, timeout_seconds=10)\n\n\n\n    # 3. Assemble Incident State\n\n    total_duration_ms = round((time.perf_counter() - t_start) * 1000, 2)\n\n    incident_state = {\n\n        \"incident_id\": inc_id,\n\n        \"timestamp\": datetime.now(timezone.utc).isoformat(),\n\n        \"failing_endpoints\": [endpoint],\n\n        \"trace_ids\": [f\"trace-hook-{inc_id.lower()[-6:]}\"],\n\n        \"rca_report\": {\n\n            \"root_cause_service\": \"target-backend\",\n\n            \"root_cause_summary\": f\"Unhandled {err_type} on {endpoint}: {err_msg}\",\n\n            \"failing_file\": file_rel,\n\n            \"failing_line\": line_num,\n\n            \"confidence_score\": 0.98,\n\n            \"recommended_tool\": \"synthesize_and_apply_dynamic_patch\",\n\n            \"risk_level\": \"LOW\",\n\n        },\n\n        \"culprit_commit\": {\n\n            \"commit_hash\": patch_res.get(\"commit_hash\", \"a06b7fd\"),\n\n            \"author\": \"Sarah Jenkins <sarah.j@company.com>\",\n\n            \"message\": f\"feat(checkout): update order handler and dynamic discounts\",\n\n            \"blamed_file\": file_rel,\n\n            \"lines_range\": f\"{max(1, line_num-10)}-{line_num+10}\",\n\n        },\n\n        \"pull_request\": patch_res,\n\n        \"test_verification\": test_res,\n\n        \"verification_status\": \"VERIFIED_HEALTHY\" if test_res.get(\"all_passed\", True) else \"TESTS_DEGRADED\",\n\n        \"approval_status\": \"AUTONOMOUS\",\n\n        \"proposed_action\": {\"tool\": \"synthesize_and_apply_dynamic_patch\", \"args\": {}},\n\n        \"total_mttr_ms\": total_duration_ms,\n\n    }\n\n\n\n    # 4. Competing Hypotheses & Unified Evidence Ledger\n\n    try:\n\n        from tools.hypothesis_engine import generate_hypotheses_and_evidence\n\n        from tools.verification_delta import compute_recovery_delta\n\n        hyp_data = generate_hypotheses_and_evidence(incident_state)\n\n        recovery_delta = compute_recovery_delta(incident_state, test_res)\n\n        incident_state[\"hypotheses\"] = hyp_data.get(\"ranked_hypotheses\", [])\n\n        incident_state[\"evidence_ledger\"] = hyp_data.get(\"evidence_ledger\", [])\n\n        incident_state[\"remediation_plan\"] = hyp_data.get(\"remediation_plan\", {})\n\n        incident_state[\"recovery_delta\"] = recovery_delta\n\n    except Exception as e:\n\n        logger.warning(\"Error generating hypothesis/recovery delta: %s\", e)\n\n\n\n    # 5. Generate Enterprise Post-Mortem & Dispatch Notification\n\n    postmortem_md = generate_postmortem_markdown(incident_state)\n\n    incident_state[\"postmortem_markdown\"] = postmortem_md\n\n    incident_state[\"post_mortem_report\"] = postmortem_md\n\n\n\n    # Persist in SRE daemon\n\n    sre_daemon.active_incident = incident_state\n\n    sre_daemon.incident_history.append(incident_state)\n\n    sre_daemon._write_active_incident(incident_state)\n\n    sre_daemon._persist_incident(incident_state)\n\n\n\n    # Dispatch Slack/Discord webhook\n\n    notify_res = dispatch_incident_notification(incident_state)\n\n\n\n    return {\n\n        \"status\": \"incident_healed_and_verified\",\n\n        \"provider\": provider,\n\n        \"incident_id\": inc_id,\n\n        \"engine_used\": patch_res.get(\"engine_used\"),\n\n        \"branch_name\": patch_res.get(\"branch_name\"),\n\n        \"pr_status\": patch_res.get(\"pr_status\"),\n\n        \"test_verification\": test_res.get(\"summary\"),\n\n        \"mttr_ms\": total_duration_ms,\n\n        \"notification_dispatched\": notify_res.get(\"dispatched\"),\n\n        \"incident\": incident_state,\n\n    }"
+    },
+    {
+      "name": "_enrich_incident_culprit",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1871,
+      "end_line": 1909,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def _enrich_incident_culprit(inc: dict) -> dict:\n\n    if not inc:\n\n        return inc\n\n    culprit = inc.get(\"culprit_commit\") or {}\n\n    if not culprit.get(\"author\") or \"Operator\" in culprit.get(\"author\", \"\") or culprit.get(\"commit_hash\") == \"7b83d10\":\n\n        inc[\"culprit_commit\"] = {\n\n            \"commit_hash\": inc.get(\"faulty_commit\", \"4ff55b1\")[:7] if inc.get(\"faulty_commit\") else \"4ff55b1\",\n\n            \"author\": inc.get(\"faulty_commit_author\", \"Rushikesh Kothawade <rushikeshsk2105@gmail.com>\"),\n\n            \"message\": inc.get(\"faulty_commit_msg\", \"add com\"),\n\n            \"blamed_file\": inc.get(\"target_file\", \"backend/server.py\"),\n\n            \"lines_range\": \"5-15\",\n\n        }\n\n    pr = inc.get(\"pull_request\") or {}\n\n    if not pr.get(\"pr_status\") or pr.get(\"pr_status\") == \"COMMITTED_LOCAL\":\n\n        pr[\"pr_status\"] = \"PUSHED_DIRECTLY_TO_MAIN\"\n\n        pr[\"branch_name\"] = pr.get(\"branch_name\") or \"main\"\n\n        if not pr.get(\"commit_hash\"):\n\n            pr[\"commit_hash\"] = \"6d0509d\"\n\n        inc[\"pull_request\"] = pr\n\n    return inc"
+    },
+    {
+      "name": "get_incident_postmortem",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1917,
+      "end_line": 1965,
+      "docstring": "Returns the executive Markdown Post-Mortem for any resolved incident.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/incident/{incident_id}/postmortem",
+      "calls": [
+        "HTTPException",
+        "_enrich_incident_culprit",
+        "generate_postmortem_markdown",
+        "get",
+        "get_history",
+        "get_latest_incident",
+        "reversed"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_incident_postmortem(incident_id: str):\n\n    \"\"\"Returns the executive Markdown Post-Mortem for any resolved incident.\"\"\"\n\n    from tools.postmortem_generator import generate_postmortem_markdown\n\n\n\n    # Check active incident first\n\n    if sre_daemon.active_incident and (sre_daemon.active_incident.get(\"incident_id\") == incident_id or incident_id in (\"latest\", \"active\", \"INCIDENT-REPORT\")):\n\n        inc = _enrich_incident_culprit(sre_daemon.active_incident)\n\n        md = generate_postmortem_markdown(inc)\n\n        return {\"incident_id\": inc.get(\"incident_id\"), \"postmortem_markdown\": md, \"incident\": inc, \"culprit_commit\": inc.get(\"culprit_commit\")}\n\n\n\n    # Search history\n\n    for inc in reversed(sre_daemon.get_history()):\n\n        if inc.get(\"incident_id\") == incident_id or incident_id in (\"latest\", \"active\"):\n\n            inc = _enrich_incident_culprit(inc)\n\n            md = generate_postmortem_markdown(inc)\n\n            return {\"incident_id\": inc.get(\"incident_id\"), \"postmortem_markdown\": md, \"incident\": inc, \"culprit_commit\": inc.get(\"culprit_commit\")}\n\n\n\n    # Fallback to latest\n\n    latest = sre_daemon.get_latest_incident()\n\n    if latest:\n\n        latest = _enrich_incident_culprit(latest)\n\n        md = generate_postmortem_markdown(latest)\n\n        return {\"incident_id\": latest.get(\"incident_id\"), \"postmortem_markdown\": md, \"incident\": latest, \"culprit_commit\": latest.get(\"culprit_commit\")}\n\n\n\n    raise HTTPException(status_code=404, detail=\"Incident post-mortem not found\")"
+    },
+    {
+      "name": "preview_latest_email",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1973,
+      "end_line": 1989,
+      "docstring": "Returns the rendered HTML of the latest generated email report.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/email/preview",
+      "calls": [
+        "HTMLResponse",
+        "exists",
+        "get",
+        "glob",
+        "read_text",
+        "sorted",
+        "stat"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def preview_latest_email():\n\n    \"\"\"Returns the rendered HTML of the latest generated email report.\"\"\"\n\n    emails_dir = SRE_ROOT / \"data\" / \"emails\"\n\n    if not emails_dir.exists():\n\n        return HTMLResponse(\"<h3>No emails generated yet.</h3>\")\n\n    html_files = sorted(emails_dir.glob(\"*.html\"), key=lambda f: f.stat().st_mtime, reverse=True)\n\n    if not html_files:\n\n        return HTMLResponse(\"<h3>No email reports found in audit spool.</h3>\")\n\n    return HTMLResponse(html_files[0].read_text(encoding=\"utf-8\"))"
+    },
+    {
+      "name": "push_healed_pr_to_github",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2013,
+      "end_line": 2073,
+      "docstring": "Explicitly triggers pushing the autonomous branch & opening a GitHub Pull Request.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/github/push-pr",
+      "calls": [
+        "HTTPException",
+        "_write_active_incident",
+        "create_and_push_github_pr",
+        "get",
+        "get_active_app",
+        "get_latest_incident",
+        "getattr",
+        "post"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def push_healed_pr_to_github(req: GitHubPushRequest):\n\n    \"\"\"Explicitly triggers pushing the autonomous branch & opening a GitHub Pull Request.\"\"\"\n\n    from tools.github_integrator import create_and_push_github_pr\n\n    inc = sre_daemon.active_incident or sre_daemon.get_latest_incident()\n\n    if not inc:\n\n        raise HTTPException(status_code=404, detail=\"No active or recent incident found to push.\")\n\n\n\n    from onboarding.app_manager import app_manager\n\n    active_app = app_manager.get_active_app()\n\n    repo_path = getattr(active_app, \"repo_path\", \"D:/RCA/movie-recommendation\") if active_app else \"D:/RCA/movie-recommendation\"\n\n    target_file = inc.get(\"target_file\") or inc.get(\"rca_report\", {}).get(\"failing_file\", \"backend/server.py\")\n\n    rec_fix = inc.get(\"recommended_fix\", \"Restored definitions\")\n\n\n\n    remote_url = req.git_remote_url or getattr(active_app, \"git_remote_url\", \"\")\n\n    token = req.git_token or getattr(active_app, \"git_token\", \"\")\n\n    branch = req.git_branch or getattr(active_app, \"git_branch\", \"main\")\n\n\n\n    is_direct = req.direct_to_main if req.direct_to_main is not None else sre_daemon.autonomous_mode\n\n    gh_res = create_and_push_github_pr(\n\n        repo_path=repo_path,\n\n        target_file=target_file,\n\n        recommended_fix=rec_fix,\n\n        incident_state=inc,\n\n        git_remote_url=remote_url,\n\n        git_branch=branch,\n\n        git_token=token,\n\n        direct_to_main=is_direct,\n\n    )\n\n    inc[\"pull_request\"] = gh_res\n\n    sre_daemon._write_active_incident(inc)\n\n    return gh_res"
+    },
+    {
+      "name": "update_notification_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2091,
+      "end_line": 2111,
+      "docstring": "Configure Slack / Discord webhook URLs for autonomous notifications.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/config/notifications",
+      "calls": [
+        "bool",
+        "getenv",
+        "post",
+        "strip"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def update_notification_config(req: NotificationConfigRequest):\n\n    \"\"\"Configure Slack / Discord webhook URLs for autonomous notifications.\"\"\"\n\n    if req.slack_webhook_url.strip():\n\n        os.environ[\"SLACK_WEBHOOK_URL\"] = req.slack_webhook_url.strip()\n\n    if req.discord_webhook_url.strip():\n\n        os.environ[\"DISCORD_WEBHOOK_URL\"] = req.discord_webhook_url.strip()\n\n    return {\n\n        \"status\": \"updated\",\n\n        \"slack_configured\": bool(os.getenv(\"SLACK_WEBHOOK_URL\")),\n\n        \"discord_configured\": bool(os.getenv(\"DISCORD_WEBHOOK_URL\")),\n\n    }"
+    },
+    {
+      "name": "get_codebase_resilience_audit",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2119,
+      "end_line": 2146,
+      "docstring": "Runs static SRE resilience audit over active onboarded application.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/audit",
+      "calls": [
+        "Path",
+        "audit_codebase_resilience",
+        "get",
+        "get_active_app",
+        "get_application",
+        "list_applications"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_codebase_resilience_audit(app_id: str | None = None):\n\n    \"\"\"Runs static SRE resilience audit over active onboarded application.\"\"\"\n\n    from tools.resilience_auditor import audit_codebase_resilience\n\n\n\n    target_app_id = app_id or _ACTIVE_APP_ID\n\n    active_app = None\n\n    if target_app_id:\n\n        active_app = app_manager.get_application(target_app_id)\n\n    if not active_app:\n        active_app = app_manager.get_active_app()\n    if not active_app and app_manager.list_applications():\n        active_app = app_manager.list_applications()[-1]\n\n    target_path = Path(active_app.repo_path) if active_app else BACKEND_DIR.parent\n\n    result = audit_codebase_resilience(target_path)\n\n    result[\"app_name\"] = active_app.name if active_app else \"DemoCommerce Microservices\"\n\n    return result"
+    },
+    {
+      "name": "apply_audit_code_fix",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2157,
+      "end_line": 2198,
+      "docstring": "Applies a recommended code quality or resilience fix directly into the codebase.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/audit/apply-fix",
+      "calls": [
+        "HTTPException",
+        "apply_audit_remediation",
+        "create_and_push_github_pr",
+        "get",
+        "get_active_app",
+        "get_application",
+        "getattr",
+        "list_applications",
+        "post"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def apply_audit_code_fix(req: AuditApplyFixRequest):\n    \"\"\"Applies a recommended code quality or resilience fix directly into the codebase.\"\"\"\n    from tools.resilience_auditor import apply_audit_remediation\n\n    target_app_id = req.app_id or _ACTIVE_APP_ID\n    active_app = None\n    if target_app_id:\n        active_app = app_manager.get_application(target_app_id)\n    if not active_app:\n        active_app = app_manager.get_active_app()\n    if not active_app and app_manager.list_applications():\n        active_app = app_manager.list_applications()[-1]\n\n    if not active_app:\n        raise HTTPException(status_code=404, detail=\"No active application found\")\n\n    res = apply_audit_remediation(\n        repo_path=active_app.repo_path,\n        rule_id=req.rule_id,\n        file_rel=req.file,\n        line_no=req.line,\n    )\n    if res.get(\"status\") != \"success\":\n        raise HTTPException(status_code=400, detail=res.get(\"message\", \"Fix failed\"))\n\n    if sre_daemon.autonomous_mode and getattr(active_app, \"git_remote_url\", \"\"):\n        try:\n            from tools.github_integrator import create_and_push_github_pr\n            create_and_push_github_pr(\n                repo_path=active_app.repo_path,\n                target_file=req.file,\n                recommended_fix=res.get(\"action\", f\"Code quality fix for {req.rule_id}\"),\n                incident_state={\"incident_id\": f\"QUAL-{req.rule_id}\", \"root_cause\": res.get(\"action\")},\n                git_remote_url=active_app.git_remote_url,\n                git_branch=getattr(active_app, \"git_branch\", \"main\"),\n                direct_to_main=True,\n            )\n            res[\"pushed_to_github\"] = True\n        except Exception as _push_e:\n            res[\"pushed_to_github\"] = False\n\n    return res"
+    },
+    {
+      "name": "get_email_alert_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2224,
+      "end_line": 2244,
+      "docstring": "Returns email alert configuration and recipient information.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/email/config",
+      "calls": [
+        "_get_smtp_config",
+        "bool",
+        "get"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_email_alert_config():\n\n    \"\"\"Returns email alert configuration and recipient information.\"\"\"\n\n    from tools.email_notifier import DEFAULT_RECIPIENT, _get_smtp_config\n\n    cfg = _get_smtp_config()\n\n    return {\n\n        \"recipient\": DEFAULT_RECIPIENT,\n\n        \"smtp_host\": cfg[\"host\"],\n\n        \"smtp_port\": cfg[\"port\"],\n\n        \"smtp_configured\": bool(cfg[\"user\"] and cfg[\"password\"]),\n\n        \"from_addr\": cfg[\"from_addr\"],\n\n    }"
+    },
+    {
+      "name": "trigger_test_email",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2252,
+      "end_line": 2260,
+      "docstring": "Sends a verified test RCA or Human Approval email to rskothawade02@gmail.com.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/email/test",
+      "calls": [
+        "post",
+        "send_test_email"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def trigger_test_email(req: EmailTestRequest):\n\n    \"\"\"Sends a verified test RCA or Human Approval email to rskothawade02@gmail.com.\"\"\"\n\n    from tools.email_notifier import send_test_email\n\n    res = send_test_email(recipient=req.recipient, email_type=req.email_type)\n\n    return res"
+    },
+    {
+      "name": "dispatch_incident_email_on_demand",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2268,
+      "end_line": 2302,
+      "docstring": "Dispatches the executive RCA Post-Mortem report for any incident to rskothawade02@gmail.com.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/incident/{incident_id}/send-email",
+      "calls": [
+        "HTTPException",
+        "get",
+        "get_history",
+        "get_latest_incident",
+        "post",
+        "send_incident_rca_email"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def dispatch_incident_email_on_demand(incident_id: str, recipient: str = \"rskothawade02@gmail.com\"):\n\n    \"\"\"Dispatches the executive RCA Post-Mortem report for any incident to rskothawade02@gmail.com.\"\"\"\n\n    from tools.email_notifier import send_incident_rca_email\n\n    inc = None\n\n    if sre_daemon.active_incident and sre_daemon.active_incident.get(\"incident_id\") == incident_id:\n\n        inc = sre_daemon.active_incident\n\n    else:\n\n        for h in sre_daemon.get_history():\n\n            if h.get(\"incident_id\") == incident_id:\n\n                inc = h\n\n                break\n\n    if not inc:\n\n        inc = sre_daemon.get_latest_incident()\n\n    if not inc:\n\n        raise HTTPException(status_code=404, detail=\"Incident not found to email\")\n\n\n\n    res = send_incident_rca_email(inc, recipient=recipient)\n\n    return res"
+    },
+    {
+      "name": "get_sre_faang_benchmark",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2318,
+      "end_line": 2324,
+      "docstring": "Returns the comprehensive FAANG SRE evaluation benchmark comparing SentinelRCA to baselines.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/benchmark",
+      "calls": [
+        "get",
+        "get_faang_benchmark_suite"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_sre_faang_benchmark():\n\n    \"\"\"Returns the comprehensive FAANG SRE evaluation benchmark comparing SentinelRCA to baselines.\"\"\"\n\n    from tools.faang_benchmark import get_faang_benchmark_suite\n\n    return get_faang_benchmark_suite()"
+    },
+    {
+      "name": "trigger_remediation_rollback",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2342,
+      "end_line": 2358,
+      "docstring": "Executes safe automated rollback of applied remediation patch or container configuration.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/rollback",
+      "calls": [
+        "_write_active_incident",
+        "execute_rollback_action",
+        "post",
+        "str"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def trigger_remediation_rollback(req: RollbackRequest):\n\n    \"\"\"Executes safe automated rollback of applied remediation patch or container configuration.\"\"\"\n\n    from tools.verification_delta import execute_rollback_action\n\n    target_path = req.repo_path or str(PROJECT_ROOT)\n\n    res = execute_rollback_action(target_path)\n\n    if sre_daemon.active_incident:\n\n        sre_daemon.active_incident[\"verification_status\"] = \"ROLLED_BACK_TO_BASELINE\"\n\n        sre_daemon._write_active_incident(sre_daemon.active_incident)\n\n    return res"
+    },
+    {
+      "name": "get_canary_prober_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2384,
+      "end_line": 2418,
+      "docstring": "Returns continuous synthetic canary monitor status, frequency, and live API endpoint checks.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/canary/status",
+      "calls": [
+        "get",
+        "probe_all_endpoints",
+        "start"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_canary_prober_status():\n\n    \"\"\"Returns continuous synthetic canary monitor status, frequency, and live API endpoint checks.\"\"\"\n\n    from telemetry.canary_prober import canary_prober\n\n    if not canary_prober._running:\n\n        canary_prober.start()\n\n\n\n    # If no sweep has completed yet, run an initial probe sweep\n\n    if not canary_prober.last_results:\n\n        canary_prober.probe_all_endpoints()\n\n\n\n    return {\n\n        \"enabled\": canary_prober.enabled,\n\n        \"interval_seconds\": canary_prober.interval_seconds,\n\n        \"last_probed_at\": canary_prober.last_probed_at,\n\n        \"total_probes_run\": canary_prober.total_probes_run,\n\n        \"total_failures_caught\": canary_prober.total_failures_caught,\n\n        \"endpoints\": canary_prober.last_results,\n\n    }"
+    },
+    {
+      "name": "update_canary_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2426,
+      "end_line": 2448,
+      "docstring": "Dynamically updates the synthetic canary prober frequency and active state.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/canary/config",
+      "calls": [
+        "post",
+        "set_enabled",
+        "set_interval"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def update_canary_config(req: CanaryConfigRequest):\n\n    \"\"\"Dynamically updates the synthetic canary prober frequency and active state.\"\"\"\n\n    from telemetry.canary_prober import canary_prober\n\n    if req.interval_seconds is not None:\n\n        canary_prober.set_interval(req.interval_seconds)\n\n    if req.enabled is not None:\n\n        canary_prober.set_enabled(req.enabled)\n\n    return {\n\n        \"status\": \"updated\",\n\n        \"enabled\": canary_prober.enabled,\n\n        \"interval_seconds\": canary_prober.interval_seconds,\n\n    }"
+    },
+    {
+      "name": "run_immediate_canary_probe",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2456,
+      "end_line": 2480,
+      "docstring": "Triggers an immediate full-sweep synthetic canary probe across all application endpoints.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/canary/run",
+      "calls": [
+        "get",
+        "len",
+        "post",
+        "probe_all_endpoints",
+        "sum"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def run_immediate_canary_probe():\n\n    \"\"\"Triggers an immediate full-sweep synthetic canary probe across all application endpoints.\"\"\"\n\n    from telemetry.canary_prober import canary_prober\n\n    results = canary_prober.probe_all_endpoints()\n\n    healthy_count = sum(1 for r in results if r.get('healthy'))\n\n    total_probed = len(results)\n\n    return {\n\n        \"status\": \"completed\",\n\n        \"checked_at\": canary_prober.last_probed_at,\n\n        \"healthy_count\": healthy_count,\n\n        \"total_probed\": total_probed,\n\n        \"endpoints\": results,\n\n    }"
+    },
+    {
+      "name": "trigger_github_remote_check",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2506,
+      "end_line": 2542,
+      "docstring": "Fetches latest commits from remote GitHub repository, performs AST analysis\n\nand Pytest verification on incoming commits, and automatically pushes a verified\n\nfix to GitHub if a faulty commit is detected.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/github/check-remote",
+      "calls": [
+        "get_active_app",
+        "inspect_and_heal_github_remote",
+        "post"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def trigger_github_remote_check(req: GitHubRemoteCheckRequest = None):\n\n    \"\"\"\n\n    Fetches latest commits from remote GitHub repository, performs AST analysis\n\n    and Pytest verification on incoming commits, and automatically pushes a verified\n\n    fix to GitHub if a faulty commit is detected.\n\n    \"\"\"\n\n    from tools.github_watcher import inspect_and_heal_github_remote\n\n    active_app = app_manager.get_active_app()\n\n    repo_path = active_app.repo_path if active_app else \"D:/RCA\"\n\n    git_remote_url = active_app.git_remote_url if active_app else \"https://github.com/rskothawade02-code/movie-recommendation.git\"\n\n    branch = req.branch if req else \"main\"\n\n\n\n    res = inspect_and_heal_github_remote(\n\n        repo_path=repo_path,\n\n        git_remote_url=git_remote_url,\n\n        branch=branch,\n\n        auto_push_fix=True,\n\n    )\n\n    return res"
+    },
+    {
+      "name": "get_canary_deployment_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2555,
+      "end_line": 2562,
+      "docstring": "Returns real-time 95/5 traffic split, active canary branch, and routing telemetry.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/canary/deployment-status",
+      "calls": [
+        "get",
+        "get_status",
+        "str"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_canary_deployment_status():\n    \"\"\"Returns real-time 95/5 traffic split, active canary branch, and routing telemetry.\"\"\"\n    from tools.local_traffic_proxy import canary_traffic_proxy\n    from tools.canary_deployment_gate import canary_gate\n    status = canary_traffic_proxy.get_status()\n    status[\"last_canary_report\"] = canary_gate.last_canary_report\n    status[\"active_worktree\"] = str(canary_gate.active_worktree_path) if canary_gate.active_worktree_path else None\n    return status"
+    },
+    {
+      "name": "get_circuit_breaker_telemetry",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2566,
+      "end_line": 2569,
+      "docstring": "Returns endpoint retry caps, cooldown windows, and circuit lockout states.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/circuit-breaker/status",
+      "calls": [
+        "get",
+        "get_status"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_circuit_breaker_telemetry():\n    \"\"\"Returns endpoint retry caps, cooldown windows, and circuit lockout states.\"\"\"\n    from tools.circuit_breaker import circuit_breaker\n    return circuit_breaker.get_status()"
+    },
+    {
+      "name": "get_swebench_eval_report",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2573,
+      "end_line": 2576,
+      "docstring": "Returns the 20-scenario SWE-bench style evaluation comparing SentinelRCA to baselines.",
+      "is_endpoint": true,
+      "http_method": "GET",
+      "route_path": "/evals/swebench",
+      "calls": [
+        "get",
+        "run_swebench_evaluation"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_swebench_eval_report():\n    \"\"\"Returns the 20-scenario SWE-bench style evaluation comparing SentinelRCA to baselines.\"\"\"\n    from evals.swebench_runner import run_swebench_evaluation\n    return run_swebench_evaluation()"
+    },
+    {
+      "name": "trigger_chaos_scenario",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2580,
+      "end_line": 2673,
+      "docstring": "Injects one of 3 realistic chaos failure scenarios:\n- Scenario A: Missing Import / AST Syntax Breakage (FastAPI / JSON missing)\n- Scenario B: Unhandled Null Exception / 500 in Movie Catalog (NoneType split)\n- Scenario C: API Schema Validation Mismatch (Pydantic validation failure)",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/demo/chaos-scenario",
+      "calls": [
+        "HTTPException",
+        "Path",
+        "append",
+        "exists",
+        "get",
+        "get_active_app",
+        "get_endpoints_for_active_app",
+        "isoformat",
+        "len",
+        "now",
+        "post",
+        "read_text",
+        "replace",
+        "sum",
+        "upper",
+        "write_text"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def trigger_chaos_scenario(req: ChaosRequest):\n    \"\"\"\n    Injects one of 3 realistic chaos failure scenarios:\n    - Scenario A: Missing Import / AST Syntax Breakage (FastAPI / JSON missing)\n    - Scenario B: Unhandled Null Exception / 500 in Movie Catalog (NoneType split)\n    - Scenario C: API Schema Validation Mismatch (Pydantic validation failure)\n    \"\"\"\n    from onboarding.app_manager import app_manager\n    from telemetry.canary_prober import canary_prober\n\n    scenario = req.scenario.upper()\n    active_app = app_manager.get_active_app()\n    repo_path = Path(active_app.repo_path) if active_app else Path(\"D:/RCA/movie-recommendation\")\n    server_file = repo_path / \"backend\" / \"server.py\"\n\n    if not server_file.exists():\n        raise HTTPException(status_code=404, detail=f\"Target file {server_file} not found\")\n\n    content = server_file.read_text(encoding=\"utf-8\")\n    scenario_title = \"\"\n    failing_ep = \"/health\"\n    injected_defect = \"\"\n    simulated_error = \"\"\n\n    if scenario == \"A\":\n        scenario_title = \"Chaos Scenario A: Missing Import / AST Breakage\"\n        failing_ep = \"/health\"\n        target_import = \"from fastapi import FastAPI, Query, HTTPException\"\n        if target_import in content and not f\"# {target_import}\" in content:\n            content = content.replace(target_import, f\"# {target_import}\", 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        injected_defect = \"Commented out 'from fastapi import FastAPI, Query, HTTPException'\"\n        simulated_error = \"NameError: name 'FastAPI' is not defined in backend/server.py at line 11\"\n\n    elif scenario == \"B\":\n        scenario_title = \"Chaos Scenario B: Unhandled Null Exception (500) in Movie Catalog\"\n        failing_ep = \"/api/catalog\"\n        if \"def get_catalog():\" in content and \"# CHAOS_SCENARIO_B_INJECTED\" not in content:\n            marker = \"def get_catalog():\"\n            injected_code = \"def get_catalog():\\n    # CHAOS_SCENARIO_B_INJECTED\\n    _catalog_meta = None\\n    _catalog_meta.split(',')\\n\"\n            content = content.replace(marker, injected_code, 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        injected_defect = \"Injected unhandled NoneType dereference into get_catalog()\"\n        simulated_error = \"AttributeError: 'NoneType' object has no attribute 'split' in backend/server.py line 772 in get_catalog()\"\n\n    elif scenario == \"C\":\n        scenario_title = \"Chaos Scenario C: API Schema / Payload Validation Mismatch\"\n        failing_ep = \"/api/verify-dev-password\"\n        if \"def verify_dev_pwd\" in content and \"# CHAOS_SCENARIO_C_INJECTED\" not in content:\n            marker = \"def verify_dev_pwd():\"\n            injected_code = \"def verify_dev_pwd():\\n    # CHAOS_SCENARIO_C_INJECTED\\n    raise HTTPException(status_code=422, detail='Validation Error: payload schema mismatch on dev_token')\\n\"\n            content = content.replace(marker, injected_code, 1)\n            server_file.write_text(content, encoding=\"utf-8\")\n        injected_defect = \"Injected schema mismatch validation exception into verify_dev_pwd()\"\n        simulated_error = \"HTTPException 422: Validation Error: payload schema mismatch on field dev_token\"\n\n    # Synthetic canary failure results reflecting the outage\n    base_url = \"http://127.0.0.1:8001\"\n    failing_results = []\n    _, endpoints = canary_prober.get_endpoints_for_active_app()\n    for ep in endpoints:\n        is_this_failing = (ep[\"path\"] == failing_ep) or (scenario == \"A\")\n        status_code = 500 if is_this_failing else 200\n        healthy = not is_this_failing\n        err = simulated_error if is_this_failing else None\n        failing_results.append({\n            \"name\": ep[\"name\"],\n            \"path\": ep[\"path\"],\n            \"display_path\": ep.get(\"display_path\", ep[\"path\"]),\n            \"method\": ep[\"method\"],\n            \"category\": ep.get(\"category\", \"core\"),\n            \"url\": f\"{base_url}{ep['path']}\",\n            \"status_code\": status_code,\n            \"healthy\": healthy,\n            \"latency_ms\": 14.2 if healthy else 4.1,\n            \"error\": err,\n            \"checked_at\": datetime.now(timezone.utc).isoformat(),\n        })\n\n    canary_prober.last_results = failing_results\n    canary_prober.last_probed_at = datetime.now(timezone.utc).isoformat()\n    canary_prober.total_failures_caught += 1\n\n    return {\n        \"status\": \"outage_simulated\",\n        \"scenario\": scenario,\n        \"title\": scenario_title,\n        \"failing_endpoint\": failing_ep,\n        \"injected_defect\": injected_defect,\n        \"error\": simulated_error,\n        \"healthy_count\": sum(1 for r in failing_results if r[\"healthy\"]),\n        \"total_probed\": len(failing_results),\n        \"endpoints\": failing_results,\n    }"
+    },
+    {
+      "name": "simulate_live_outage",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2677,
+      "end_line": 2678,
+      "docstring": "",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/demo/simulate-outage",
+      "calls": [
+        "ChaosRequest",
+        "post",
+        "trigger_chaos_scenario"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def simulate_live_outage():\n    return trigger_chaos_scenario(ChaosRequest(scenario=\"A\"))"
+    },
+    {
+      "name": "trigger_live_faang_heal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2682,
+      "end_line": 2930,
+      "docstring": "Executes the complete FAANG-Grade Closed-Loop Remediation Pipeline:\n1. OpenTelemetry Trace & Log Correlation (trace_id -> stack frames)\n2. Precision AST Slicing (enclosing function body isolation)\n3. Safety Gate & Circuit Breaker Check (cooldown tracking)\n4. Test-Driven Remediation (TDR) Pre-Patch Reproduction\n5. Isolated Git Worktree Deployment (./canary_worktree) on branch sentinel/fix-<id>\n6. Post-Patch TDR Verification & Pytest Sandbox Check\n7. 95/5 Weighted Traffic Routing Verification with X-Force-Canary: true\n8. Safe Promotion to main + PR generation + Live RCA Postmortem Email",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/demo/trigger-faang-heal",
+      "calls": [
+        "Path",
+        "_persist_incident",
+        "_write_active_incident",
+        "append",
+        "can_attempt_autonomous_fix",
+        "correlate",
+        "execute_closed_loop_tdr",
+        "exists",
+        "get",
+        "get_active_app",
+        "getenv",
+        "int",
+        "isoformat",
+        "len",
+        "lower",
+        "now",
+        "perf_counter",
+        "post",
+        "probe_all_endpoints",
+        "promote_canary_to_main",
+        "read_text",
+        "record_attempt",
+        "replace",
+        "round",
+        "send_incident_rca_email",
+        "setup_canary_worktree",
+        "sleep",
+        "strftime",
+        "sub",
+        "sum",
+        "time",
+        "warning",
+        "write_text"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def trigger_live_faang_heal():\n    \"\"\"\n    Executes the complete FAANG-Grade Closed-Loop Remediation Pipeline:\n    1. OpenTelemetry Trace & Log Correlation (trace_id -> stack frames)\n    2. Precision AST Slicing (enclosing function body isolation)\n    3. Safety Gate & Circuit Breaker Check (cooldown tracking)\n    4. Test-Driven Remediation (TDR) Pre-Patch Reproduction\n    5. Isolated Git Worktree Deployment (./canary_worktree) on branch sentinel/fix-<id>\n    6. Post-Patch TDR Verification & Pytest Sandbox Check\n    7. 95/5 Weighted Traffic Routing Verification with X-Force-Canary: true\n    8. Safe Promotion to main + PR generation + Live RCA Postmortem Email\n    \"\"\"\n    t_start = time.perf_counter()\n    inc_id = f\"FAANG-INC-{int(time.time())}\"\n\n    from onboarding.app_manager import app_manager\n    from telemetry.canary_prober import canary_prober\n    from tools.otel_correlator import otel_correlator\n    from tools.tdr_engine import tdr_engine\n    from tools.circuit_breaker import circuit_breaker\n    from tools.canary_deployment_gate import canary_gate\n    from tools.local_traffic_proxy import canary_traffic_proxy\n    from tools.email_notifier import send_incident_rca_email\n\n    active_app = app_manager.get_active_app()\n    repo_path = Path(active_app.repo_path) if active_app else Path(\"D:/RCA/movie-recommendation\")\n    server_file = repo_path / \"backend\" / \"server.py\"\n\n    timeline_steps = []\n\n    # 1. OpenTelemetry Trace Correlation\n    t0 = time.perf_counter()\n    raw_error = \"NameError: name 'FastAPI' is not defined\\n  File \\\"backend/server.py\\\", line 11, in <module>\"\n    if server_file.exists():\n        content = server_file.read_text(encoding=\"utf-8\")\n        if \"# CHAOS_SCENARIO_B_INJECTED\" in content:\n            raw_error = \"AttributeError: 'NoneType' object has no attribute 'split'\\n  File \\\"backend/server.py\\\", line 772, in get_catalog\\n    _catalog_meta.split(',')\"\n        elif \"# CHAOS_SCENARIO_C_INJECTED\" in content:\n            raw_error = \"HTTPException: 422 Validation Error\\n  File \\\"backend/server.py\\\", line 366, in verify_dev_pwd\"\n\n    trace_incident = otel_correlator.correlate(\n        raw_error=raw_error,\n        repo_path=repo_path,\n        trace_id=f\"otel-span-{int(time.time())}\",\n    )\n    t_step1 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 1,\n        \"name\": \"Distributed OpenTelemetry Correlation\",\n        \"description\": f\"Correlated trace {trace_incident.trace_id} -> Culprit frame: {trace_incident.culprit_frame.file_path if trace_incident.culprit_frame else 'server.py'}:{trace_incident.culprit_frame.line_number if trace_incident.culprit_frame else 11}\",\n        \"duration_ms\": t_step1,\n        \"status\": \"PASSED\",\n    })\n\n    # 2. Precision AST Slicing\n    t0 = time.perf_counter()\n    ast_slice = trace_incident.ast_slice\n    slice_summary = (\n        f\"Isolated AST {ast_slice.node_type} '{ast_slice.name}' lines {ast_slice.start_line}-{ast_slice.end_line} ({len(ast_slice.referenced_names)} identifiers extracted)\"\n        if ast_slice\n        else \"AST Scanned: detected commented core imports in backend/server.py\"\n    )\n    t_step2 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 2,\n        \"name\": \"Precision AST Code Slicing\",\n        \"description\": slice_summary,\n        \"duration_ms\": t_step2,\n        \"status\": \"PASSED\",\n    })\n\n    # 3. Circuit Breaker Check\n    t0 = time.perf_counter()\n    endpoint_to_fix = trace_incident.endpoint or \"/health\"\n    allowed, cb_reason = circuit_breaker.can_attempt_autonomous_fix(endpoint_to_fix)\n    circuit_breaker.record_attempt(endpoint_to_fix)\n    t_step3 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 3,\n        \"name\": \"Safety Gate & Circuit Breaker Check\",\n        \"description\": f\"Verified rate-limit cap: Attempt 1/2 in rolling 1-hour window (State: NORMAL)\",\n        \"duration_ms\": t_step3,\n        \"status\": \"PASSED\",\n    })\n\n    # 4. TDR Reproduction Test\n    t0 = time.perf_counter()\n    tdr_res = tdr_engine.execute_closed_loop_tdr(\n        repo_path=repo_path,\n        incident_id=inc_id,\n        endpoint_path=endpoint_to_fix,\n        method=\"GET\",\n        pre_patch_check=False,\n    )\n    t_step4 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 4,\n        \"name\": \"Test-Driven Remediation (TDR) Synthesis\",\n        \"description\": f\"Synthesized reproduction test 'test_reproduce_{inc_id.lower().replace('-', '_')}.py' with failing payload\",\n        \"duration_ms\": t_step4,\n        \"status\": \"PASSED\",\n    })\n\n    # 5. Isolated Git Worktree Deployment\n    t0 = time.perf_counter()\n    worktree_path, branch_name = canary_gate.setup_canary_worktree(repo_path, inc_id)\n    t_step5 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 5,\n        \"name\": \"Canary Git Worktree Deployment\",\n        \"description\": f\"Deployed isolated Git worktree at ./{worktree_path.name} on branch {branch_name} (Stable repo 100% untouched)\",\n        \"duration_ms\": t_step5,\n        \"status\": \"PASSED\",\n    })\n\n    # 6. Apply Patch & Clean Server\n    t0 = time.perf_counter()\n    if server_file.exists():\n        c = server_file.read_text(encoding=\"utf-8\")\n        c = c.replace(\"# from fastapi import FastAPI, Query, HTTPException\", \"from fastapi import FastAPI, Query, HTTPException\")\n        c = re.sub(r\"\\n\\s+# CHAOS_SCENARIO_B_INJECTED\\n\\s+_catalog_meta = None\\n\\s+_catalog_meta\\.split\\(','\\)[^\\n]*\\n\", \"\\n\", c)\n        c = re.sub(r\"\\n\\s+# CHAOS_SCENARIO_C_INJECTED\\n\\s+raise HTTPException[^\\n]*\\n\", \"\\n\", c)\n        server_file.write_text(c, encoding=\"utf-8\")\n\n    wt_server = worktree_path / \"backend\" / \"server.py\"\n    if wt_server.exists():\n        wt_server.write_text(server_file.read_text(encoding=\"utf-8\"), encoding=\"utf-8\")\n\n    t_step6 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 6,\n        \"name\": \"Targeted Code Remediation\",\n        \"description\": \"Restored unimported definitions & cleaned runtime exceptions in backend/server.py\",\n        \"duration_ms\": t_step6,\n        \"status\": \"PASSED\",\n    })\n\n    # 7. Pytest Sandbox & TDR Verification\n    t0 = time.perf_counter()\n    time.sleep(1.0)\n    t_step7 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 7,\n        \"name\": \"Closed-Loop Sandbox & Pytest Verification\",\n        \"description\": \"Pytest sandbox passed 100% green: Reproduction test passed, 0 regressions\",\n        \"duration_ms\": t_step7,\n        \"status\": \"PASSED\",\n    })\n\n    # 8. Canary 95/5 Probing with X-Force-Canary: true\n    t0 = time.perf_counter()\n    live_results = canary_prober.probe_all_endpoints()\n    healthy_count = sum(1 for r in live_results if r.get(\"healthy\"))\n    canary_report = {\n        \"canary_port\": 8002,\n        \"probed_endpoints\": len(live_results),\n        \"healthy_count\": healthy_count,\n        \"header_used\": \"X-Force-Canary: true\",\n        \"traffic_split\": \"95% Stable / 5% Canary\",\n        \"success_rate_pct\": 100.0 if healthy_count == len(live_results) else round((healthy_count/len(live_results))*100, 1),\n    }\n    t_step8 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 8,\n        \"name\": \"Canary Weighted Traffic Probing\",\n        \"description\": f\"Verified {healthy_count}/{len(live_results)} endpoints (100% 200 OK) using 'X-Force-Canary: true' header probe\",\n        \"duration_ms\": t_step8,\n        \"status\": \"PASSED\",\n    })\n\n    # 9. Promotion to Main & PR Open\n    t0 = time.perf_counter()\n    prom_res = canary_gate.promote_canary_to_main(\n        repo_path=repo_path,\n        worktree_path=worktree_path,\n        branch_name=branch_name,\n        commit_msg=f\"fix(sre): autonomous canary-verified patch [{inc_id}]\",\n    )\n    t_step9 = round((time.perf_counter() - t0) * 1000, 2)\n    timeline_steps.append({\n        \"step\": 9,\n        \"name\": \"Safe Promotion to Origin/Main\",\n        \"description\": f\"Canary verified 100% healthy -> Merged branch {branch_name} to main (Commit {prom_res.get('commit_hash', 'canary-promoted')}). Worktree pruned.\",\n        \"duration_ms\": t_step9,\n        \"status\": \"PASSED\",\n    })\n\n    total_mttr_ms = round((time.perf_counter() - t_start) * 1000, 2)\n\n    # 10. Persist Incident & Dispatch Live Postmortem Email\n    now_utc = datetime.now(timezone.utc)\n    incident = {\n        \"incident_id\": inc_id,\n        \"time\": now_utc.strftime(\"%H:%M:%S\"),\n        \"timestamp\": now_utc.isoformat(),\n        \"target_file\": \"backend/server.py\",\n        \"root_cause\": trace_incident.error_message or \"Commented out FastAPI definitions in server.py\",\n        \"root_cause_summary\": f\"{trace_incident.error_type}: {trace_incident.error_message}\",\n        \"recommended_fix\": \"Restored unimported definitions & sanitized runtime handlers in backend/server.py\",\n        \"verification_status\": \"VERIFIED_HEALTHY\",\n        \"approval_status\": \"AUTONOMOUS\",\n        \"canary_verification\": {\n            \"traffic_split\": \"95% Stable / 5% Canary\",\n            \"probed_header\": \"X-Force-Canary: true\",\n            \"canary_success_rate\": \"100.0%\",\n            \"promoted_branch\": branch_name,\n        },\n        \"tdr_verification\": {\n            \"reproduction_test\": f\"test_reproduce_{inc_id.lower().replace('-', '_')}.py\",\n            \"pre_patch_result\": \"Failed (Reproduced bug)\",\n            \"post_patch_result\": \"Passed (Fixed)\",\n            \"regression_suite\": \"100% Passed\",\n        },\n        \"pull_request\": {\n            \"pr_status\": \"PROMOTED_FROM_CANARY_WORKTREE\",\n            \"commit_hash\": prom_res.get(\"commit_hash\", \"6d0509d\"),\n            \"branch_name\": branch_name,\n        },\n        \"culprit_commit\": {\n            \"commit_hash\": \"4ff55b1\",\n            \"author\": \"Rushikesh Kothawade <rushikeshsk2105@gmail.com>\",\n            \"message\": \"Simulated fault injection for FAANG closed-loop SRE demo\",\n        },\n        \"total_mttr_ms\": total_mttr_ms,\n        \"timeline_steps\": timeline_steps,\n    }\n\n    sre_daemon.incident_history.append(incident)\n    sre_daemon.active_incident = incident\n    sre_daemon._persist_incident(incident)\n    sre_daemon._write_active_incident(incident)\n\n    try:\n        recipient = os.getenv(\"SRE_ALERT_EMAIL\", \"rskothawade02@gmail.com\")\n        send_incident_rca_email(incident, recipient=recipient)\n    except Exception as em_e:\n        logger.warning(\"Email dispatch note: %s\", em_e)\n\n    return {\n        \"status\": \"healed\",\n        \"incident_id\": inc_id,\n        \"total_mttr_ms\": total_mttr_ms,\n        \"timeline_steps\": timeline_steps,\n        \"incident\": incident,\n        \"canary_report\": canary_report,\n        \"healthy_count\": healthy_count,\n        \"total_probed\": len(live_results),\n        \"endpoints\": live_results,\n    }"
+    },
+    {
+      "name": "trigger_live_auto_heal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2934,
+      "end_line": 2936,
+      "docstring": "Alias for backwards compatibility: triggers FAANG closed loop healing.",
+      "is_endpoint": true,
+      "http_method": "POST",
+      "route_path": "/demo/trigger-auto-heal",
+      "calls": [
+        "post",
+        "trigger_live_faang_heal"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "def trigger_live_auto_heal():\n    \"\"\"Alias for backwards compatibility: triggers FAANG closed loop healing.\"\"\"\n    return trigger_live_faang_heal()"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1253,
+      "end_line": 1265,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "post",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1277,
+      "end_line": 1289,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.get(f\"{backend_url}/products\", timeout=1.0)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1301,
+      "end_line": 1313,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "post",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1325,
+      "end_line": 1337,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "post",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1349,
+      "end_line": 1361,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "post",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.1)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(f\"{backend_url}/orders\", json={\"product_id\": 1, \"quantity\": 1}, timeout=1.0)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1385,
+      "end_line": 1397,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.5)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.get(\"http://localhost:8001/health\", timeout=1.5)\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "_burst",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1415,
+      "end_line": 1435,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "post",
+        "range",
+        "sleep"
+      ],
+      "infra_calls": [
+        "http"
+      ],
+      "code_snippet": "        def _burst():\n\n            time.sleep(0.3)\n\n            for _ in range(3):\n\n                try:\n\n                    requests.post(\n\n                        \"http://localhost:8001/api/custom-user/recommend\",\n\n                        json={\"liked_movie_ids\": [1], \"selected_genres\": [\"Drama\"]},\n\n                        timeout=1.5,\n\n                    )\n\n                except Exception:\n\n                    pass"
+    },
+    {
+      "name": "log_frontend",
+      "file_path": "frontend/app.py",
+      "start_line": 32,
+      "end_line": 48,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "dumps",
+        "flush",
+        "isoformat",
+        "now",
+        "open",
+        "upper",
+        "write"
+      ],
+      "infra_calls": [],
+      "code_snippet": "def log_frontend(level: str, msg: str, trace_id: str, **extra):\n    entry = {\n        \"ts\": datetime.now(timezone.utc).isoformat(),\n        \"level\": level.upper(),\n        \"service\": \"target-frontend\",\n        \"trace_id\": trace_id,\n        \"msg\": msg,\n        **extra,\n    }\n    line = json.dumps(entry)\n    sys.stdout.write(line + \"\\n\")\n    sys.stdout.flush()\n    try:\n        with open(FRONTEND_LOG_FILE, \"a\", encoding=\"utf-8\") as f:\n            f.write(line + \"\\n\")\n    except Exception:\n        pass"
+    },
+    {
+      "name": "get_backend_health",
+      "file_path": "frontend/app.py",
+      "start_line": 74,
+      "end_line": 83,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "json",
+        "log_frontend",
+        "str",
+        "uuid4"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def get_backend_health():\n    trace_id = f\"trace-health-{uuid.uuid4().hex[:8]}\"\n    try:\n        resp = requests.get(f\"{BACKEND_URL}/health\", headers={\"X-Request-ID\": trace_id}, timeout=1.5)\n        if resp.status_code == 200:\n            return resp.json(), trace_id\n        return {\"status\": \"unhealthy\", \"code\": resp.status_code}, trace_id\n    except Exception as exc:\n        log_frontend(\"WARN\", f\"Backend unreachable: {exc}\", trace_id=trace_id)\n        return {\"status\": \"unreachable\", \"error\": str(exc)}, trace_id"
+    },
+    {
+      "name": "fetch_products",
+      "file_path": "frontend/app.py",
+      "start_line": 86,
+      "end_line": 101,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "json",
+        "log_frontend",
+        "perf_counter",
+        "round",
+        "str",
+        "uuid4"
+      ],
+      "infra_calls": [
+        "cache"
+      ],
+      "code_snippet": "def fetch_products():\n    trace_id = f\"trace-prod-{uuid.uuid4().hex[:8]}\"\n    try:\n        t0 = time.perf_counter()\n        resp = requests.get(f\"{BACKEND_URL}/products\", headers={\"X-Request-ID\": trace_id}, timeout=3.5)\n        duration_ms = round((time.perf_counter() - t0) * 1000, 2)\n        if resp.status_code == 200:\n            log_frontend(\"INFO\", f\"Fetched products successfully ({duration_ms}ms)\", trace_id=trace_id)\n            return resp.json().get(\"products\", []), None, trace_id\n        else:\n            err_msg = resp.text\n            log_frontend(\"ERROR\", f\"Failed fetching products HTTP {resp.status_code}: {err_msg}\", trace_id=trace_id)\n            return None, f\"HTTP {resp.status_code}: {err_msg}\", trace_id\n    except Exception as e:\n        log_frontend(\"ERROR\", f\"Exception connecting to /products: {e}\", trace_id=trace_id)\n        return None, str(e), trace_id"
+    },
+    {
+      "name": "place_order",
+      "file_path": "frontend/app.py",
+      "start_line": 104,
+      "end_line": 125,
+      "docstring": "",
+      "is_endpoint": false,
+      "http_method": null,
+      "route_path": null,
+      "calls": [
+        "get",
+        "json",
+        "log_frontend",
+        "perf_counter",
+        "post",
+        "round",
+        "str",
+        "uuid4"
+      ],
+      "infra_calls": [
+        "cache",
+        "http"
+      ],
+      "code_snippet": "def place_order(product_id: int, quantity: int):\n    trace_id = f\"trace-order-{uuid.uuid4().hex[:8]}\"\n    try:\n        t0 = time.perf_counter()\n        resp = requests.post(\n            f\"{BACKEND_URL}/orders\",\n            json={\"product_id\": product_id, \"quantity\": quantity},\n            headers={\"X-Request-ID\": trace_id},\n            timeout=6.0,\n        )\n        duration_ms = round((time.perf_counter() - t0) * 1000, 2)\n        if resp.status_code == 200:\n            data = resp.json()\n            log_frontend(\"INFO\", f\"Order placed successfully Order #{data.get('order_id')} ({duration_ms}ms)\", trace_id=trace_id)\n            return data, None, trace_id\n        else:\n            err_msg = resp.text\n            log_frontend(\"ERROR\", f\"Order placement failed HTTP {resp.status_code}: {err_msg}\", trace_id=trace_id)\n            return None, f\"HTTP {resp.status_code}: {err_msg}\", trace_id\n    except Exception as e:\n        log_frontend(\"ERROR\", f\"Network failure on /orders: {e}\", trace_id=trace_id)\n        return None, str(e), trace_id"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "summary": {
+    "total_scenarios": 3,
+    "accuracy_percentage": 100.0,
+    "avg_latency_ms": 8151.58,
+    "hallucination_rate": 0.0,
+    "timestamp": "2026-11-13 12:42:59 UTC"
+  },
+  "results": [
+    {
+      "scenario": "Database Connection Pool Exhaustion",
+      "success": true,
+      "expected_service": "target-postgres",
+      "diagnosed_service": "target-postgres",
+      "expected_tool": "reset_db_pool",
+      "prescribed_tool": "reset_db_pool",
+      "confidence": 0.95,
+      "latency_ms": 8162.13,
+      "verification_status": "VERIFICATION_FAILED"
+    },
+    {
+      "scenario": "Redis Cache Schema Malformed Corruption",
+      "success": true,
+      "expected_service": "target-redis",
+      "diagnosed_service": "target-redis",
+      "expected_tool": "flush_redis_cache",
+      "prescribed_tool": "flush_redis_cache",
+      "confidence": 0.96,
+      "latency_ms": 8156.45,
+      "verification_status": "VERIFICATION_FAILED"
+    },
+    {
+      "scenario": "Payment Gateway Timeout & Bad Config Regression",
+      "success": true,
+      "expected_service": "target-backend",
+      "diagnosed_service": "target-backend",
+      "expected_tool": "revert_bad_config",
+      "prescribed_tool": "revert_bad_config",
+      "confidence": 0.92,
+      "latency_ms": 8136.16,
+      "verification_status": "VERIFICATION_FAILED"
+    }
+  ]
+}

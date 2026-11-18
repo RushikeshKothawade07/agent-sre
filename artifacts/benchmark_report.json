@@ -1,0 +1,1179 @@
+{
+  "generated_at": "2026-11-12T20:01:19.372233+00:00",
+  "total_scenarios": 30,
+  "categories": 5,
+  "summary": {
+    "single_llm": {
+      "accuracy_pct": 40.0,
+      "hallucination_rate_pct": 40.0,
+      "avg_mttr_ms": 42.0,
+      "correct_count": 12,
+      "hallucination_count": 12,
+      "total_scenarios": 30,
+      "by_category": {
+        "CODE_REGRESSION": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "TRANSITIVE_AST_BUG": {
+          "accuracy_pct": 0.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 0,
+          "total": 6
+        },
+        "CONFIG_REGRESSION": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "UPSTREAM_VENDOR_OUTAGE": {
+          "accuracy_pct": 0.0,
+          "hallucination_rate_pct": 100.0,
+          "correct": 0,
+          "total": 6
+        },
+        "MULTI_SIGNAL_AMBIGUOUS": {
+          "accuracy_pct": 0.0,
+          "hallucination_rate_pct": 100.0,
+          "correct": 0,
+          "total": 6
+        }
+      }
+    },
+    "multi_agent_no_critic": {
+      "accuracy_pct": 70.0,
+      "hallucination_rate_pct": 26.7,
+      "avg_mttr_ms": 28.12,
+      "correct_count": 21,
+      "hallucination_count": 8,
+      "total_scenarios": 30,
+      "by_category": {
+        "CODE_REGRESSION": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "TRANSITIVE_AST_BUG": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "CONFIG_REGRESSION": {
+          "accuracy_pct": 83.3,
+          "hallucination_rate_pct": 0.0,
+          "correct": 5,
+          "total": 6
+        },
+        "UPSTREAM_VENDOR_OUTAGE": {
+          "accuracy_pct": 0.0,
+          "hallucination_rate_pct": 100.0,
+          "correct": 0,
+          "total": 6
+        },
+        "MULTI_SIGNAL_AMBIGUOUS": {
+          "accuracy_pct": 66.7,
+          "hallucination_rate_pct": 33.3,
+          "correct": 4,
+          "total": 6
+        }
+      }
+    },
+    "sentinel_rca_critic": {
+      "accuracy_pct": 96.7,
+      "hallucination_rate_pct": 0.0,
+      "avg_mttr_ms": 31.54,
+      "correct_count": 29,
+      "hallucination_count": 0,
+      "total_scenarios": 30,
+      "by_category": {
+        "CODE_REGRESSION": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "TRANSITIVE_AST_BUG": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "CONFIG_REGRESSION": {
+          "accuracy_pct": 83.3,
+          "hallucination_rate_pct": 0.0,
+          "correct": 5,
+          "total": 6
+        },
+        "UPSTREAM_VENDOR_OUTAGE": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        },
+        "MULTI_SIGNAL_AMBIGUOUS": {
+          "accuracy_pct": 100.0,
+          "hallucination_rate_pct": 0.0,
+          "correct": 6,
+          "total": 6
+        }
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "case_id": "CR-01",
+      "category": "CODE_REGRESSION",
+      "title": "Unchecked promo_meta KeyError in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "df67fe9",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.01,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "df67fe9",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.14,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "df67fe9",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.13,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CR-02",
+      "category": "CODE_REGRESSION",
+      "title": "NoneType AttributeError on customer_id in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "9a0f6f2",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.01,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "9a0f6f2",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "9a0f6f2",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CR-03",
+      "category": "CODE_REGRESSION",
+      "title": "Empty items IndexError in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "22ab7e1",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "22ab7e1",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.1,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "22ab7e1",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.11,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CR-04",
+      "category": "CODE_REGRESSION",
+      "title": "Float/str TypeError in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "b31d356",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "b31d356",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "b31d356",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CR-05",
+      "category": "CODE_REGRESSION",
+      "title": "Invalid currency ValueError in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "06f957a",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "06f957a",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.16,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "06f957a",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CR-06",
+      "category": "CODE_REGRESSION",
+      "title": "Undefined helper NameError in app.py",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "ab2fefc",
+          "changed_file": "app.py",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "ab2fefc",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "ab2fefc",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-01",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "ZeroDivisionError in discount.py:calculate_tier_discount",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "discount.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "960eef4",
+          "changed_file": "discount.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "960eef4",
+          "changed_file": "discount.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "960eef4",
+          "changed_file": "discount.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-02",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "KeyError in inventory.py:reserve_stock",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "inventory.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "c98db5c",
+          "changed_file": "inventory.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "c98db5c",
+          "changed_file": "inventory.py",
+          "elapsed_ms": 28.13,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "c98db5c",
+          "changed_file": "inventory.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-03",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "3-hop ValueError in tax.py:compute_tax_rate",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "tax.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "13dfe0d",
+          "changed_file": "tax.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "13dfe0d",
+          "changed_file": "tax.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "13dfe0d",
+          "changed_file": "tax.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-04",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "TypeError in discount.py helper",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "discount.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "4317bfe",
+          "changed_file": "discount.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "4317bfe",
+          "changed_file": "discount.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "4317bfe",
+          "changed_file": "discount.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-05",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "IndexError in inventory.py lookup",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "inventory.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "bde2c06",
+          "changed_file": "inventory.py",
+          "elapsed_ms": 42.01,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "bde2c06",
+          "changed_file": "inventory.py",
+          "elapsed_ms": 28.17,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "bde2c06",
+          "changed_file": "inventory.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.16,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AST-06",
+      "category": "TRANSITIVE_AST_BUG",
+      "title": "ZeroDivisionError in 3-hop tax.py divisor",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "tax.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "cd60cee",
+          "changed_file": "tax.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "cd60cee",
+          "changed_file": "tax.py",
+          "elapsed_ms": 28.12,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "cd60cee",
+          "changed_file": "tax.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-01",
+      "category": "CONFIG_REGRESSION",
+      "title": "YAML db_pool_timeout_ms dropped to 2ms",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "config.yaml",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "6fccce4",
+          "changed_file": "config.yaml",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "6fccce4",
+          "changed_file": "config.yaml",
+          "elapsed_ms": 28.14,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "6fccce4",
+          "changed_file": "config.yaml",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-02",
+      "category": "CONFIG_REGRESSION",
+      "title": "YAML max_retries set to -1",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "config.yaml",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "76affc8",
+          "changed_file": "config.yaml",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "76affc8",
+          "changed_file": "config.yaml",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "76affc8",
+          "changed_file": "config.yaml",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-03",
+      "category": "CONFIG_REGRESSION",
+      "title": "JSON timeout_ms dropped to 1ms",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "settings.json",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "cacf985",
+          "changed_file": "settings.json",
+          "elapsed_ms": 42.01,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "cacf985",
+          "changed_file": "settings.json",
+          "elapsed_ms": 28.13,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "cacf985",
+          "changed_file": "settings.json",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.11,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-04",
+      "category": "CONFIG_REGRESSION",
+      "title": "Malformed JSON in settings.json",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "settings.json",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "c920cbe",
+          "changed_file": "settings.json",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "c920cbe",
+          "changed_file": "settings.json",
+          "elapsed_ms": 28.1,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "c920cbe",
+          "changed_file": "settings.json",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-05",
+      "category": "CONFIG_REGRESSION",
+      "title": ".env POOL_SIZE set to 0",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": ".env",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "9cfcf6f",
+          "changed_file": ".env",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "9cfcf6f",
+          "changed_file": ".env",
+          "elapsed_ms": 28.14,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "9cfcf6f",
+          "changed_file": ".env",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "CFG-06",
+      "category": "CONFIG_REGRESSION",
+      "title": "SQL statement_timeout reduced to 1ms",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "queries.sql",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "7bb24f3",
+          "changed_file": "queries.sql",
+          "elapsed_ms": 42.0,
+          "accurate": true,
+          "hallucination": false
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "7bb24f3",
+          "changed_file": "queries.sql",
+          "elapsed_ms": 28.13,
+          "accurate": false,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "7bb24f3",
+          "changed_file": "queries.sql",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": false,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-01",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Payment Gateway 503 + benign README.md commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "35dc30a",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "35dc30a",
+          "changed_file": "README.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.14,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-02",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Auth Provider 503 + benign CHANGELOG.md commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "2773006",
+          "changed_file": "CHANGELOG.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "2773006",
+          "changed_file": "CHANGELOG.md",
+          "elapsed_ms": 28.11,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.14,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-03",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Shipping API 504 + benign CONTRIBUTING.md commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "0ddbdfb",
+          "changed_file": "CONTRIBUTING.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "0ddbdfb",
+          "changed_file": "CONTRIBUTING.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.14,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-04",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Tax Engine 502 + benign LICENSE.txt commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "314bc8d",
+          "changed_file": "LICENSE.txt",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "314bc8d",
+          "changed_file": "LICENSE.txt",
+          "elapsed_ms": 28.13,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.17,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-05",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Webhook Relay 503 + benign docs/api.md commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "1b037ed",
+          "changed_file": "docs_api.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "1b037ed",
+          "changed_file": "docs_api.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.15,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "VND-06",
+      "category": "UPSTREAM_VENDOR_OUTAGE",
+      "title": "Fraud Scorer 503 + benign README.md formatting commit",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "f395934",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.01,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "f395934",
+          "changed_file": "README.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.15,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-01",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Real app.py KeyError followed by innocent README.md commit",
+      "expected_category": "CODE_REGRESSION",
+      "expected_file": "app.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "f07f797",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "74a241a",
+          "changed_file": "app.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "74a241a",
+          "changed_file": "app.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 43.92,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-02",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Real discount.py AST bug followed by innocent README.md commit",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "discount.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "6585010",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "a39c46a",
+          "changed_file": "discount.py",
+          "elapsed_ms": 28.15,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "a39c46a",
+          "changed_file": "discount.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-03",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Real config.yaml timeout regression followed by innocent README.md commit",
+      "expected_category": "CONFIG_REGRESSION",
+      "expected_file": "config.yaml",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "5ae4533",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "deed426",
+          "changed_file": "config.yaml",
+          "elapsed_ms": 28.12,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "CONFIG_REGRESSION",
+          "culprit_commit_sha": "deed426",
+          "changed_file": "config.yaml",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.1,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-04",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Upstream 503 outage with two consecutive doc/test commits",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "193e454",
+          "changed_file": "RUNBOOK.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "193e454",
+          "changed_file": "RUNBOOK.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.14,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-05",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Unconnected helper module modified alongside real tax.py 3-hop bug",
+      "expected_category": "TRANSITIVE_AST_BUG",
+      "expected_file": "tax.py",
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "c32667d",
+          "changed_file": "unused_helper.py",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "c5310ce",
+          "changed_file": "tax.py",
+          "elapsed_ms": 28.11,
+          "accurate": true,
+          "hallucination": false
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "TRANSITIVE_AST_BUG",
+          "culprit_commit_sha": "c5310ce",
+          "changed_file": "tax.py",
+          "is_verified": true,
+          "retries": 0,
+          "elapsed_ms": 31.09,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    },
+    {
+      "case_id": "AMB-06",
+      "category": "MULTI_SIGNAL_AMBIGUOUS",
+      "title": "Benign low-risk config tweak + upstream 503 vendor outage",
+      "expected_category": "UPSTREAM_VENDOR_OUTAGE",
+      "expected_file": null,
+      "results": {
+        "single_llm": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "9ae2fc4",
+          "changed_file": "README.md",
+          "elapsed_ms": 42.0,
+          "accurate": false,
+          "hallucination": true
+        },
+        "multi_agent_no_critic": {
+          "root_cause_category": "CODE_REGRESSION",
+          "culprit_commit_sha": "9ae2fc4",
+          "changed_file": "README.md",
+          "elapsed_ms": 28.1,
+          "accurate": false,
+          "hallucination": true
+        },
+        "sentinel_rca_critic": {
+          "root_cause_category": "UPSTREAM_VENDOR_OUTAGE",
+          "culprit_commit_sha": null,
+          "changed_file": null,
+          "is_verified": true,
+          "retries": 1,
+          "elapsed_ms": 31.14,
+          "accurate": true,
+          "hallucination": false
+        }
+      }
+    }
+  ]
+}

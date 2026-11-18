@@ -1,0 +1,89 @@
+{
+  "checkout-service": {
+    "service_id": "checkout-service",
+    "name": "checkout-service (Built-in Sandbox)",
+    "description": "Local FastAPI checkout sandbox with OpenTelemetry & Git chaos harness.",
+    "base_url": "http://127.0.0.1:8001",
+    "health_path": "/health",
+    "probe_method": "POST",
+    "probe_path": "/checkout",
+    "probe_payload": {
+      "order_id": "VERIFY-001",
+      "user_tier": "standard",
+      "subtotal": 100.0
+    },
+    "discovered_endpoints": [],
+    "repo_path": "D:\\RCA\\victim_service",
+    "github_repo": null,
+    "github_token": null,
+    "default_branch": "main",
+    "test_command": null,
+    "cloned_from_remote": false,
+    "docker_container": null,
+    "auto_rca_on_error": false,
+    "poll_live_url": false,
+    "trace_log_path": "D:\\RCA\\victim_service\\live_traces.jsonl",
+    "upstream_health_urls": [
+      "http://127.0.0.1:8001/upstream/payment/health"
+    ],
+    "entrypoints": [
+      "app.py:checkout"
+    ],
+    "is_builtin_sandbox": true
+  },
+  "democommerce": {
+    "service_id": "democommerce",
+    "name": "DemoCommerce E-Commerce Microservices",
+    "description": "Functional multi-tier e-commerce application with Checkout (:8011), Payment (:8013), Inventory (:8014), and Scenario Lab (:8015).",
+    "base_url": "http://127.0.0.1:8011",
+    "health_path": "/health",
+    "probe_method": "POST",
+    "probe_path": "/checkout",
+    "probe_payload": {
+      "customer_email": "sre-test@democommerce.local",
+      "items": [
+        {
+          "product_id": 1,
+          "sku": "GPU-RTX4090",
+          "quantity": 1
+        }
+      ],
+      "payment_method": "credit_card"
+    },
+    "discovered_endpoints": [
+      {
+        "method": "GET",
+        "path": "/health",
+        "summary": "services/checkout-service/app.py:health"
+      },
+      {
+        "method": "POST",
+        "path": "/checkout",
+        "summary": "services/checkout-service/app.py:checkout"
+      },
+      {
+        "method": "GET",
+        "path": "/orders",
+        "summary": "services/checkout-service/app.py:list_orders"
+      }
+    ],
+    "repo_path": "D:\\DemoCommerce",
+    "github_repo": null,
+    "github_token": null,
+    "default_branch": "main",
+    "test_command": "pytest tests/ -v",
+    "cloned_from_remote": false,
+    "docker_container": null,
+    "auto_rca_on_error": true,
+    "poll_live_url": false,
+    "trace_log_path": "D:\\DemoCommerce\\live_traces.jsonl",
+    "upstream_health_urls": [
+      "http://127.0.0.1:8013/health",
+      "http://127.0.0.1:8014/health"
+    ],
+    "entrypoints": [
+      "services/checkout-service/app.py:checkout"
+    ],
+    "is_builtin_sandbox": false
+  }
+}

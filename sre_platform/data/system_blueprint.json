@@ -1,0 +1,1457 @@
+{
+  "application_name": "democommerce-enterprise",
+  "repo_path": "D:\\RCA\\agentic-sre-platform\\target_app",
+  "onboarded_at": "1794637888.165408",
+  "total_loc": 5700,
+  "architecture_summary": "democommerce-enterprise is a multi-tier microservices stack comprising a Streamlit frontend (:8501), FastAPI backend (:8000), PostgreSQL/SQLite relational database, and Redis cache, connected via distributed X-Request-ID tracing and monitored by Prometheus.",
+  "containers": [
+    {
+      "name": "nginx-canary-gate",
+      "service_type": "backend_api",
+      "port": "80",
+      "ports": [
+        "80:80"
+      ],
+      "base_image": "nginx:alpine",
+      "dockerfile_path": "",
+      "depends_on": [
+        "target-backend"
+      ],
+      "env_vars": {},
+      "healthcheck": "",
+      "volumes": [
+        "../nginx.conf:/etc/nginx/nginx.conf:ro"
+      ]
+    },
+    {
+      "name": "target-postgres",
+      "service_type": "database",
+      "port": "5432",
+      "ports": [
+        "5432:5432"
+      ],
+      "base_image": "postgres:15-alpine",
+      "dockerfile_path": "",
+      "depends_on": [],
+      "env_vars": {
+        "POSTGRES_USER": "sre_user",
+        "POSTGRES_PASSWORD": "sre_password",
+        "POSTGRES_DB": "sre_db"
+      },
+      "healthcheck": "['CMD-SHELL', 'pg_isready -U sre_user -d sre_db']",
+      "volumes": [
+        "postgres_data:/var/lib/postgresql/data"
+      ]
+    },
+    {
+      "name": "target-redis",
+      "service_type": "cache",
+      "port": "6379",
+      "ports": [
+        "6379:6379"
+      ],
+      "base_image": "redis:7-alpine",
+      "dockerfile_path": "",
+      "depends_on": [],
+      "env_vars": {},
+      "healthcheck": "['CMD', 'redis-cli', 'ping']",
+      "volumes": []
+    },
+    {
+      "name": "target-backend",
+      "service_type": "backend_api",
+      "port": "8000",
+      "ports": [
+        "8000:8000"
+      ],
+      "base_image": "python:3.11-slim",
+      "dockerfile_path": "Dockerfile",
+      "depends_on": [
+        "target-postgres",
+        "target-redis"
+      ],
+      "env_vars": {
+        "DATABASE_URL": "postgresql://sre_user:sre_password@target-postgres:5432/sre_db",
+        "REDIS_URL": "redis://target-redis:6379/0",
+        "LOG_DIR": "/app/logs",
+        "SERVICE_ROLE": "stable"
+      },
+      "healthcheck": "['CMD', 'curl', '-f', 'http://localhost:8000/health']",
+      "volumes": [
+        "shared_logs:/app/logs"
+      ]
+    },
+    {
+      "name": "canary-backend",
+      "service_type": "backend_api",
+      "port": "8002",
+      "ports": [
+        "8002:8000"
+      ],
+      "base_image": "python:3.11-slim",
+      "dockerfile_path": "Dockerfile",
+      "depends_on": [
+        "target-postgres",
+        "target-redis"
+      ],
+      "env_vars": {
+        "DATABASE_URL": "postgresql://sre_user:sre_password@target-postgres:5432/sre_db",
+        "REDIS_URL": "redis://target-redis:6379/0",
+        "LOG_DIR": "/app/logs",
+        "SERVICE_ROLE": "canary"
+      },
+      "healthcheck": "['CMD', 'curl', '-f', 'http://localhost:8000/health']",
+      "volumes": [
+        "shared_logs:/app/logs"
+      ]
+    },
+    {
+      "name": "target-frontend",
+      "service_type": "frontend",
+      "port": "8501",
+      "ports": [
+        "8501:8501"
+      ],
+      "base_image": "python:3.11-slim",
+      "dockerfile_path": "Dockerfile",
+      "depends_on": [
+        "nginx-canary-gate"
+      ],
+      "env_vars": {
+        "BACKEND_URL": "http://nginx-canary-gate:80",
+        "LOG_DIR": "/app/logs"
+      },
+      "healthcheck": "['CMD', 'curl', '-f', 'http://localhost:8501/_stcore/health']",
+      "volumes": [
+        "shared_logs:/app/logs"
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "route": "/dashboard/state",
+      "http_method": "GET",
+      "handler_function": "get_dashboard_state",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 378,
+      "end_line": 380,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/dashboard/state"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /dashboard/state) \u2794 Query Cache (/dashboard/state) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/dashboard/stream",
+      "http_method": "GET",
+      "handler_function": "get_dashboard_stream",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 384,
+      "end_line": 406,
+      "input_model": "Request",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/dashboard/stream"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (GET /dashboard/stream) \u2794 Validate `Request` \u2794 Query Cache (/dashboard/stream) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/chaos/inject",
+      "http_method": "POST",
+      "handler_function": "inject_chaos_scenario",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 414,
+      "end_line": 505,
+      "input_model": "ChaosInjectRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "category",
+        "display_path"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /chaos/inject) \u2794 Validate `ChaosInjectRequest` \u2794 Query Cache (category, display_path) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/canary/action",
+      "http_method": "POST",
+      "handler_function": "execute_canary_action",
+      "file_path": "backend/dashboard_api.py",
+      "start_line": 530,
+      "end_line": 590,
+      "input_model": "CanaryActionRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /canary/action) \u2794 Validate `CanaryActionRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/health",
+      "http_method": "GET",
+      "handler_function": "health_check",
+      "file_path": "backend/main.py",
+      "start_line": 173,
+      "end_line": 181,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/health"
+      ],
+      "configs_accessed": [
+        "CHAOS_MODE",
+        "get_current_config"
+      ],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /health) \u2794 Enforce Config (CHAOS_MODE, get_current_config) \u2794 Query Cache (/health) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/products",
+      "http_method": "GET",
+      "handler_function": "get_products",
+      "file_path": "backend/main.py",
+      "start_line": 185,
+      "end_line": 224,
+      "input_model": "Request",
+      "db_models_accessed": [
+        "Product"
+      ],
+      "db_operations": [
+        "query"
+      ],
+      "cache_keys_accessed": [
+        "/products",
+        "cache:products"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception",
+        "JSONDecodeError"
+      ],
+      "critical_path": "Client Request (GET /products) \u2794 Validate `Request` \u2794 Query Cache (/products, cache:products) \u2794 ORM Access (Product) \u2794 DB Ops (query) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/orders",
+      "http_method": "POST",
+      "handler_function": "create_order",
+      "file_path": "backend/main.py",
+      "start_line": 228,
+      "end_line": 332,
+      "input_model": "Request",
+      "db_models_accessed": [
+        "Product"
+      ],
+      "db_operations": [
+        "add",
+        "commit",
+        "query",
+        "refresh",
+        "rollback"
+      ],
+      "cache_keys_accessed": [
+        "MEMORY_PRESSURE",
+        "PAYMENT_GATEWAY_OUTAGE",
+        "PAYMENT_GATEWAY_TIMEOUT",
+        "SIMULATED_LATENCY_SECONDS"
+      ],
+      "configs_accessed": [
+        "get_current_config"
+      ],
+      "exceptions_handled": [
+        "Exception",
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /orders) \u2794 Validate `Request` \u2794 Enforce Config (get_current_config) \u2794 Query Cache (MEMORY_PRESSURE, PAYMENT_GATEWAY_OUTAGE, PAYMENT_GATEWAY_TIMEOUT, SIMULATED_LATENCY_SECONDS) \u2794 ORM Access (Product) \u2794 DB Ops (add, commit, query, refresh, rollback) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/chaos/db-pool-exhaust",
+      "http_method": "POST",
+      "handler_function": "endpoint_chaos_db_pool",
+      "file_path": "backend/main.py",
+      "start_line": 337,
+      "end_line": 342,
+      "input_model": "Request",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /chaos/db-pool-exhaust) \u2794 Validate `Request` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/chaos/redis-corrupt",
+      "http_method": "POST",
+      "handler_function": "endpoint_chaos_redis_corrupt",
+      "file_path": "backend/main.py",
+      "start_line": 346,
+      "end_line": 351,
+      "input_model": "Request",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /chaos/redis-corrupt) \u2794 Validate `Request` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/chaos/bad-config",
+      "http_method": "POST",
+      "handler_function": "endpoint_chaos_bad_config",
+      "file_path": "backend/main.py",
+      "start_line": 355,
+      "end_line": 360,
+      "input_model": "Request",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [
+        "inject_bad_config"
+      ],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /chaos/bad-config) \u2794 Validate `Request` \u2794 Enforce Config (inject_bad_config) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/reset-db-pool",
+      "http_method": "POST",
+      "handler_function": "endpoint_reset_db_pool",
+      "file_path": "backend/main.py",
+      "start_line": 365,
+      "end_line": 376,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /admin/reset-db-pool) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/reset-config",
+      "http_method": "POST",
+      "handler_function": "endpoint_reset_config",
+      "file_path": "backend/main.py",
+      "start_line": 380,
+      "end_line": 383,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /admin/reset-config) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/flush-cache",
+      "http_method": "POST",
+      "handler_function": "endpoint_flush_cache",
+      "file_path": "backend/main.py",
+      "start_line": 387,
+      "end_line": 392,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /admin/flush-cache) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/failover-gateway",
+      "http_method": "POST",
+      "handler_function": "endpoint_failover_gateway",
+      "file_path": "backend/main.py",
+      "start_line": 396,
+      "end_line": 401,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /admin/failover-gateway) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/recycle-workers",
+      "http_method": "POST",
+      "handler_function": "endpoint_recycle_workers",
+      "file_path": "backend/main.py",
+      "start_line": 405,
+      "end_line": 413,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /admin/recycle-workers) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/admin/reset-all",
+      "http_method": "POST",
+      "handler_function": "endpoint_reset_all",
+      "file_path": "backend/main.py",
+      "start_line": 417,
+      "end_line": 420,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /admin/reset-all) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/",
+      "http_method": "GET",
+      "handler_function": "root_redirect",
+      "file_path": "backend/main.py",
+      "start_line": 431,
+      "end_line": 433,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /) \u2794 Query Cache (/) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/dashboard",
+      "http_method": "GET",
+      "handler_function": "serve_mission_control_dashboard",
+      "file_path": "backend/main.py",
+      "start_line": 438,
+      "end_line": 446,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/dashboard",
+        "/dashboard/",
+        "/mission-control"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /dashboard) \u2794 Query Cache (/dashboard, /dashboard/, /mission-control) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/dashboard/",
+      "http_method": "GET",
+      "handler_function": "serve_mission_control_dashboard",
+      "file_path": "backend/main.py",
+      "start_line": 438,
+      "end_line": 446,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/dashboard",
+        "/dashboard/",
+        "/mission-control"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /dashboard/) \u2794 Query Cache (/dashboard, /dashboard/, /mission-control) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/mission-control",
+      "http_method": "GET",
+      "handler_function": "serve_mission_control_dashboard",
+      "file_path": "backend/main.py",
+      "start_line": 438,
+      "end_line": 446,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/dashboard",
+        "/dashboard/",
+        "/mission-control"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /mission-control) \u2794 Query Cache (/dashboard, /dashboard/, /mission-control) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/apps",
+      "http_method": "GET",
+      "handler_function": "list_onboarded_apps",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 151,
+      "end_line": 157,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/apps"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /apps) \u2794 Query Cache (/apps) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/switch-app",
+      "http_method": "POST",
+      "handler_function": "switch_active_application",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 165,
+      "end_line": 177,
+      "input_model": "SwitchAppRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /switch-app) \u2794 Validate `SwitchAppRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/scan-codebase",
+      "http_method": "POST",
+      "handler_function": "scan_codebase_for_onboarding",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 319,
+      "end_line": 923,
+      "input_model": "ScanCodebaseRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "ports",
+        "services"
+      ],
+      "configs_accessed": [
+        "ports"
+      ],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /scan-codebase) \u2794 Validate `ScanCodebaseRequest` \u2794 Enforce Config (ports) \u2794 Query Cache (ports, services) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/onboard",
+      "http_method": "POST",
+      "handler_function": "onboard_new_client_app",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 931,
+      "end_line": 1033,
+      "input_model": "OnboardRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "app_id"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /onboard) \u2794 Validate `OnboardRequest` \u2794 Query Cache (app_id) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/status",
+      "http_method": "GET",
+      "handler_function": "get_sre_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1041,
+      "end_line": 1089,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /status) \u2794 Query Cache (/status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/toggle-mode",
+      "http_method": "POST",
+      "handler_function": "toggle_autonomous_mode",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1097,
+      "end_line": 1101,
+      "input_model": "ToggleModeRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /toggle-mode) \u2794 Validate `ToggleModeRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/latest-incident",
+      "http_method": "GET",
+      "handler_function": "get_latest_incident",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1109,
+      "end_line": 1137,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/latest-incident",
+        "evidence_ledger",
+        "ranked_hypotheses",
+        "remediation_plan"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (GET /latest-incident) \u2794 Query Cache (/latest-incident, evidence_ledger, ranked_hypotheses, remediation_plan) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/history",
+      "http_method": "GET",
+      "handler_function": "get_incident_history",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1145,
+      "end_line": 1151,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/history"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /history) \u2794 Query Cache (/history) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/blueprint",
+      "http_method": "GET",
+      "handler_function": "get_system_blueprint",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1159,
+      "end_line": 1171,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/blueprint"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /blueprint) \u2794 Query Cache (/blueprint) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/telemetry",
+      "http_method": "GET",
+      "handler_function": "get_telemetry_snapshot",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1179,
+      "end_line": 1207,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/telemetry",
+        "http_5xx_rate",
+        "memory_mb"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /telemetry) \u2794 Query Cache (/telemetry, http_5xx_rate, memory_mb) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/chaos/{scenario}",
+      "http_method": "POST",
+      "handler_function": "trigger_chaos_with_immediate_signal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1215,
+      "end_line": 1445,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "http://localhost:8001/health"
+      ],
+      "configs_accessed": [
+        "inject_bad_config"
+      ],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /chaos/{scenario}) \u2794 Enforce Config (inject_bad_config) \u2794 Query Cache (http://localhost:8001/health) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/reset-baseline",
+      "http_method": "POST",
+      "handler_function": "reset_all_to_baseline",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1453,
+      "end_line": 1461,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /reset-baseline) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/approve",
+      "http_method": "POST",
+      "handler_function": "approve_remediation_action",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1469,
+      "end_line": 1487,
+      "input_model": "ApprovalRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /approve) \u2794 Validate `ApprovalRequest` \u2794 Query Cache (status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/approve",
+      "http_method": "GET",
+      "handler_function": "approve_via_email_link",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1495,
+      "end_line": 1567,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/approve",
+        "message",
+        "status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (GET /approve) \u2794 Query Cache (/approve, message, status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/reject",
+      "http_method": "POST",
+      "handler_function": "reject_remediation_action",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1575,
+      "end_line": 1581,
+      "input_model": "ApprovalRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /reject) \u2794 Validate `ApprovalRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/reject",
+      "http_method": "GET",
+      "handler_function": "reject_via_email_link",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1589,
+      "end_line": 1617,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/reject"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /reject) \u2794 Query Cache (/reject) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/webhook/{provider}",
+      "http_method": "POST",
+      "handler_function": "ingest_observability_webhook",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1655,
+      "end_line": 1865,
+      "input_model": "Request",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "all_passed",
+        "branch_name",
+        "commit_hash",
+        "dispatched",
+        "engine_used",
+        "evidence_ledger",
+        "pr_status",
+        "ranked_hypotheses",
+        "remediation_plan",
+        "summary"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /webhook/{provider}) \u2794 Validate `Request` \u2794 Query Cache (all_passed, branch_name, commit_hash, dispatched, engine_used, evidence_ledger, pr_status, ranked_hypotheses, remediation_plan, summary) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/postmortem/{incident_id}",
+      "http_method": "GET",
+      "handler_function": "get_incident_postmortem",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1917,
+      "end_line": 1965,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/incident/{incident_id}/postmortem",
+        "/postmortem/{incident_id}",
+        "culprit_commit",
+        "incident_id"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /postmortem/{incident_id}) \u2794 Query Cache (/incident/{incident_id}/postmortem, /postmortem/{incident_id}, culprit_commit, incident_id) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/incident/{incident_id}/postmortem",
+      "http_method": "GET",
+      "handler_function": "get_incident_postmortem",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1917,
+      "end_line": 1965,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/incident/{incident_id}/postmortem",
+        "/postmortem/{incident_id}",
+        "culprit_commit",
+        "incident_id"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /incident/{incident_id}/postmortem) \u2794 Query Cache (/incident/{incident_id}/postmortem, /postmortem/{incident_id}, culprit_commit, incident_id) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/email/preview",
+      "http_method": "GET",
+      "handler_function": "preview_latest_email",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 1973,
+      "end_line": 1989,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/email/preview"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /email/preview) \u2794 Query Cache (/email/preview) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/github/push-pr",
+      "http_method": "POST",
+      "handler_function": "push_healed_pr_to_github",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2013,
+      "end_line": 2073,
+      "input_model": "GitHubPushRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "failing_file",
+        "rca_report",
+        "recommended_fix",
+        "target_file"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /github/push-pr) \u2794 Validate `GitHubPushRequest` \u2794 Query Cache (failing_file, rca_report, recommended_fix, target_file) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/config/notifications",
+      "http_method": "POST",
+      "handler_function": "update_notification_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2091,
+      "end_line": 2111,
+      "input_model": "NotificationConfigRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /config/notifications) \u2794 Validate `NotificationConfigRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/audit",
+      "http_method": "GET",
+      "handler_function": "get_codebase_resilience_audit",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2119,
+      "end_line": 2146,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/audit"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /audit) \u2794 Query Cache (/audit) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/audit/apply-fix",
+      "http_method": "POST",
+      "handler_function": "apply_audit_code_fix",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2157,
+      "end_line": 2198,
+      "input_model": "AuditApplyFixRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "action",
+        "message",
+        "status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /audit/apply-fix) \u2794 Validate `AuditApplyFixRequest` \u2794 Query Cache (action, message, status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/email/config",
+      "http_method": "GET",
+      "handler_function": "get_email_alert_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2224,
+      "end_line": 2244,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/email/config"
+      ],
+      "configs_accessed": [
+        "_get_smtp_config",
+        "from_addr",
+        "host",
+        "password",
+        "port",
+        "user"
+      ],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /email/config) \u2794 Enforce Config (_get_smtp_config, from_addr, host, password, port, user) \u2794 Query Cache (/email/config) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/email/test",
+      "http_method": "POST",
+      "handler_function": "trigger_test_email",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2252,
+      "end_line": 2260,
+      "input_model": "EmailTestRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /email/test) \u2794 Validate `EmailTestRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/incident/{incident_id}/send-email",
+      "http_method": "POST",
+      "handler_function": "dispatch_incident_email_on_demand",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2268,
+      "end_line": 2302,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "incident_id"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /incident/{incident_id}/send-email) \u2794 Query Cache (incident_id) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/benchmark",
+      "http_method": "GET",
+      "handler_function": "get_sre_faang_benchmark",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2318,
+      "end_line": 2324,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/benchmark"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /benchmark) \u2794 Query Cache (/benchmark) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/rollback",
+      "http_method": "POST",
+      "handler_function": "trigger_remediation_rollback",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2342,
+      "end_line": 2358,
+      "input_model": "RollbackRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /rollback) \u2794 Validate `RollbackRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/canary/status",
+      "http_method": "GET",
+      "handler_function": "get_canary_prober_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2384,
+      "end_line": 2418,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/canary/status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /canary/status) \u2794 Query Cache (/canary/status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/canary/config",
+      "http_method": "POST",
+      "handler_function": "update_canary_config",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2426,
+      "end_line": 2448,
+      "input_model": "CanaryConfigRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /canary/config) \u2794 Validate `CanaryConfigRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/canary/run",
+      "http_method": "POST",
+      "handler_function": "run_immediate_canary_probe",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2456,
+      "end_line": 2480,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "healthy"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /canary/run) \u2794 Query Cache (healthy) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/github/check-remote",
+      "http_method": "POST",
+      "handler_function": "trigger_github_remote_check",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2506,
+      "end_line": 2542,
+      "input_model": "GitHubRemoteCheckRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /github/check-remote) \u2794 Validate `GitHubRemoteCheckRequest` \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/canary/deployment-status",
+      "http_method": "GET",
+      "handler_function": "get_canary_deployment_status",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2555,
+      "end_line": 2562,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/canary/deployment-status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /canary/deployment-status) \u2794 Query Cache (/canary/deployment-status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/circuit-breaker/status",
+      "http_method": "GET",
+      "handler_function": "get_circuit_breaker_telemetry",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2566,
+      "end_line": 2569,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/circuit-breaker/status"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /circuit-breaker/status) \u2794 Query Cache (/circuit-breaker/status) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/evals/swebench",
+      "http_method": "GET",
+      "handler_function": "get_swebench_eval_report",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2573,
+      "end_line": 2576,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "/evals/swebench"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (GET /evals/swebench) \u2794 Query Cache (/evals/swebench) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/demo/chaos-scenario",
+      "http_method": "POST",
+      "handler_function": "trigger_chaos_scenario",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2580,
+      "end_line": 2673,
+      "input_model": "ChaosRequest",
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "category",
+        "display_path"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /demo/chaos-scenario) \u2794 Validate `ChaosRequest` \u2794 Query Cache (category, display_path) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/demo/simulate-outage",
+      "http_method": "POST",
+      "handler_function": "simulate_live_outage",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2677,
+      "end_line": 2678,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /demo/simulate-outage) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/demo/trigger-faang-heal",
+      "http_method": "POST",
+      "handler_function": "trigger_live_faang_heal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2682,
+      "end_line": 2930,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [
+        "commit_hash",
+        "healthy"
+      ],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "Exception"
+      ],
+      "critical_path": "Client Request (POST /demo/trigger-faang-heal) \u2794 Query Cache (commit_hash, healthy) \u2794 Return HTTP Response"
+    },
+    {
+      "route": "/demo/trigger-auto-heal",
+      "http_method": "POST",
+      "handler_function": "trigger_live_auto_heal",
+      "file_path": "backend/sre_routes.py",
+      "start_line": 2934,
+      "end_line": 2936,
+      "input_model": null,
+      "db_models_accessed": [],
+      "db_operations": [],
+      "cache_keys_accessed": [],
+      "configs_accessed": [],
+      "exceptions_handled": [
+        "HTTPException"
+      ],
+      "critical_path": "Client Request (POST /demo/trigger-auto-heal) \u2794 Return HTTP Response"
+    }
+  ],
+  "database_models": [
+    {
+      "model_name": "Product",
+      "table_name": "products",
+      "file_path": "backend/database.py",
+      "columns": [
+        {
+          "name": "id",
+          "col_type": "Integer",
+          "is_primary_key": true,
+          "nullable": true
+        },
+        {
+          "name": "name",
+          "col_type": "String",
+          "is_primary_key": false,
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "col_type": "String",
+          "is_primary_key": false,
+          "nullable": true
+        },
+        {
+          "name": "price",
+          "col_type": "Float",
+          "is_primary_key": false,
+          "nullable": false
+        },
+        {
+          "name": "inventory",
+          "col_type": "Integer",
+          "is_primary_key": false,
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "model_name": "Order",
+      "table_name": "orders",
+      "file_path": "backend/database.py",
+      "columns": [
+        {
+          "name": "id",
+          "col_type": "Integer",
+          "is_primary_key": true,
+          "nullable": true
+        },
+        {
+          "name": "product_id",
+          "col_type": "Integer",
+          "is_primary_key": false,
+          "nullable": false
+        },
+        {
+          "name": "quantity",
+          "col_type": "Integer",
+          "is_primary_key": false,
+          "nullable": true
+        },
+        {
+          "name": "total_price",
+          "col_type": "Float",
+          "is_primary_key": false,
+          "nullable": false
+        },
+        {
+          "name": "trace_id",
+          "col_type": "String",
+          "is_primary_key": false,
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "col_type": "DateTime",
+          "is_primary_key": false,
+          "nullable": true
+        }
+      ]
+    }
+  ],
+  "configs": [
+    {
+      "name": "PAYMENT_GATEWAY_TIMEOUT",
+      "default_value": 5.0,
+      "source_file": "backend/chaos.py",
+      "impact_description": "Payment timeout threshold in seconds before issuing HTTP 504 Gateway Timeout."
+    },
+    {
+      "name": "DATABASE_URL",
+      "default_value": "postgresql://sre_user:sre_password@target-postgres:5432/sre_db",
+      "source_file": "backend/database.py",
+      "impact_description": "Database connection URI string with pooling parameters."
+    },
+    {
+      "name": "REDIS_URL",
+      "default_value": "redis://target-redis:6379/0",
+      "source_file": "backend/database.py",
+      "impact_description": "Cache server endpoint and database index."
+    },
+    {
+      "name": "LOG_DIR",
+      "default_value": "./logs",
+      "source_file": "backend/main.py",
+      "impact_description": "Shared storage path for JSON structured telemetry logs."
+    }
+  ],
+  "blast_radius_matrix": [
+    {
+      "component": "target-postgres",
+      "component_type": "database",
+      "impacted_routes": [
+        "POST /orders",
+        "GET /products (on cache miss)"
+      ],
+      "failure_symptom": "QueuePool limit saturated, SQLAlchemy TimeoutError, HTTP 500",
+      "severity": "CRITICAL",
+      "prescribed_remediation": "remediation_tools.reset_db_pool()"
+    },
+    {
+      "component": "target-redis",
+      "component_type": "cache",
+      "impacted_routes": [
+        "GET /products"
+      ],
+      "failure_symptom": "Corrupted cache bytes, json.loads JSONDecodeError, HTTP 500",
+      "severity": "HIGH",
+      "prescribed_remediation": "remediation_tools.flush_redis_cache()"
+    },
+    {
+      "component": "payment_gateway_config",
+      "component_type": "config",
+      "impacted_routes": [
+        "POST /orders"
+      ],
+      "failure_symptom": "Artificial latency exceeding PAYMENT_GATEWAY_TIMEOUT (0.001s), HTTP 504 Gateway Timeout",
+      "severity": "HIGH",
+      "prescribed_remediation": "remediation_tools.revert_bad_config()"
+    },
+    {
+      "component": "target-backend",
+      "component_type": "service",
+      "impacted_routes": [
+        "GET /health",
+        "GET /products",
+        "POST /orders"
+      ],
+      "failure_symptom": "Process crash or container failure, HTTP 503 / Connection Refused",
+      "severity": "CRITICAL",
+      "prescribed_remediation": "remediation_tools.restart_container('target-backend')"
+    }
+  ],
+  "runbooks_count": 3
+}

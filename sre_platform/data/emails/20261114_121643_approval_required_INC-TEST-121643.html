@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #e2e8f0; margin: 0; padding: 24px; }
+  .container { max-width: 640px; margin: 0 auto; background-color: #0f172a; border: 1px solid #431407; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(225, 29, 72, 0.2); }
+  .header { background: linear-gradient(135deg, #450a0a 0%, #1e1b4b 100%); padding: 24px; border-bottom: 1px solid #7f1d1d; }
+  .badge-gate { display: inline-block; background-color: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 10px; border-radius: 9999px; }
+  .title { margin: 12px 0 4px 0; font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; }
+  .subtitle { margin: 0; font-size: 13px; color: #fca5a5; }
+  .body { padding: 24px; }
+  .card { background-color: #131d31; border: 1px solid #1e293b; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .card-title { font-size: 12px; font-weight: 700; color: #f87171; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+  .btn-approve { display: inline-block; background-color: #10b981; color: #ffffff !important; text-decoration: none; font-weight: 700; font-size: 13px; padding: 12px 24px; border-radius: 6px; margin-right: 12px; }
+  .btn-ui { display: inline-block; background-color: #6366f1; color: #ffffff !important; text-decoration: none; font-weight: 600; font-size: 13px; padding: 12px 20px; border-radius: 6px; }
+  .footer { padding: 16px 24px; background-color: #0b0f19; border-top: 1px solid #1e293b; font-size: 11px; color: #64748b; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <span class="badge-gate">⚠️ ACTION REQUIRED • HUMAN APPROVAL GATE</span>
+      <h1 class="title">Remediation Authorization Required</h1>
+      <p class="subtitle">SentinelRCA has analyzed an incident and holds remediation awaiting your authorization.</p>
+    </div>
+    <div class="body">
+      <div style="background-color: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; padding: 14px; margin-bottom: 18px;">
+        <p style="margin: 0; font-size: 13px; color: #fca5a5; line-height: 1.5;">
+          <strong>Incident ID: INC-TEST-121643</strong> (Risk Classification: <strong>HIGH</strong>)<br>
+          Automated execution is temporarily paused per Safety Guardrails.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Root Cause Summary</div>
+        <p style="margin: 0; font-size: 13px; color: #f1f5f9; line-height: 1.5;">Missing connection timeout parameter on upstream HTTP call resulting in worker thread pool exhaustion</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Culprit Commit Blame</div>
+        <p style="margin: 0; font-size: 12px; color: #cbd5e1;">Author: <strong>Sarah Jenkins &lt;sarah.j@company.com&gt;</strong></p>
+        <p style="margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;">Commit: <code style="color: #a5b4fc;">b8f219c</code> - refactor(payment): update checkout gateway client</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Proposed Automated Remediation</div>
+        <p style="margin: 0; font-size: 12px; color: #f1f5f9;">Action: <strong>synthesize_and_apply_dynamic_patch</strong></p>
+        <p style="margin: 4px 0 0 0; font-size: 11px; color: #94a3b8;">Safe by default: AST syntax validation and pytest sandbox pre-checks will execute prior to commit merge.</p>
+      </div>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <a href="http://localhost:5173/?incident_id=INC-TEST-121643" class="btn-ui">Review &amp; Authorize in Mission Control →</a>
+      </div>
+    </div>
+    <div class="footer">
+      Urgent Notification sent to <strong>rskothawade02@gmail.com</strong> • SentinelRCA Safety &amp; Guardrails Engine
+    </div>
+  </div>
+</body>
+</html>

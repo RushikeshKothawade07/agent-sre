@@ -1,0 +1,46 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+logs/
+workspaces/
+frontend/node_modules/
+frontend/dist/
+.pytest_cache/
+.audit/
+.DS_Store
+
+# SQLite / Databases
+*.db
+**/*.db
+*.sqlite
+**/*.sqlite
+*.sqlite3
+**/*.sqlite3
+*.bak
+**/*.bak
+
+# Secrets
+*.env
+**/.env
+**/*.env
+.env.*
+!.env.example
+
+# Local scratch / obsolete root items (excluded from repository)
+/agentic-sre-platform/
+/backend/
+/victim_service/
+/victim_services/
+/simulator/
+/scripts/
+/evaluation/
+/run_all.py
+/Dockerfile
+/IMPLEMENTATION_STATUS.md
+/tests/agents/
+/tests/integration/
+/tests/remediation/
+/tests/test_e2e.py

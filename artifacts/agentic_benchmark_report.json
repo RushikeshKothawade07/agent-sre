@@ -1,0 +1,214 @@
+{
+  "Fixed Deterministic Workflow": {
+    "accuracy_pct": 50.0,
+    "avg_tool_calls": 14.0,
+    "tool_relevance_pct": 42.9,
+    "avg_unnecessary_calls": 8.0,
+    "avg_latency_ms": 45.0,
+    "runs": [
+      {
+        "mode": "Fixed Deterministic Workflow",
+        "predicted_category": "code_bug",
+        "is_correct": true,
+        "tool_calls": 14,
+        "unnecessary_calls": 8,
+        "relevance_pct": 42.9,
+        "hypothesis_updates": 0,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 45.01
+      },
+      {
+        "mode": "Fixed Deterministic Workflow",
+        "predicted_category": "config_regression",
+        "is_correct": true,
+        "tool_calls": 14,
+        "unnecessary_calls": 8,
+        "relevance_pct": 42.9,
+        "hypothesis_updates": 0,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 45.0
+      },
+      {
+        "mode": "Fixed Deterministic Workflow",
+        "predicted_category": "code_bug",
+        "is_correct": false,
+        "tool_calls": 14,
+        "unnecessary_calls": 8,
+        "relevance_pct": 42.9,
+        "hypothesis_updates": 0,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 45.0
+      },
+      {
+        "mode": "Fixed Deterministic Workflow",
+        "predicted_category": "code_bug",
+        "is_correct": false,
+        "tool_calls": 14,
+        "unnecessary_calls": 8,
+        "relevance_pct": 42.9,
+        "hypothesis_updates": 0,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 45.0
+      }
+    ]
+  },
+  "Single-Agent Tool-Using": {
+    "accuracy_pct": 50.0,
+    "avg_tool_calls": 9.0,
+    "tool_relevance_pct": 55.6,
+    "avg_unnecessary_calls": 4.0,
+    "avg_latency_ms": 38.0,
+    "runs": [
+      {
+        "mode": "Single-Agent Tool-Using",
+        "predicted_category": "code_bug",
+        "is_correct": true,
+        "tool_calls": 9,
+        "unnecessary_calls": 4,
+        "relevance_pct": 55.6,
+        "hypothesis_updates": 1,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 38.0
+      },
+      {
+        "mode": "Single-Agent Tool-Using",
+        "predicted_category": "config_regression",
+        "is_correct": true,
+        "tool_calls": 9,
+        "unnecessary_calls": 4,
+        "relevance_pct": 55.6,
+        "hypothesis_updates": 1,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 38.0
+      },
+      {
+        "mode": "Single-Agent Tool-Using",
+        "predicted_category": "code_bug",
+        "is_correct": false,
+        "tool_calls": 9,
+        "unnecessary_calls": 4,
+        "relevance_pct": 55.6,
+        "hypothesis_updates": 1,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 38.0
+      },
+      {
+        "mode": "Single-Agent Tool-Using",
+        "predicted_category": "code_bug",
+        "is_correct": false,
+        "tool_calls": 9,
+        "unnecessary_calls": 4,
+        "relevance_pct": 55.6,
+        "hypothesis_updates": 1,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 38.0
+      }
+    ]
+  },
+  "Supervisor Multi-Agent (No Critic)": {
+    "accuracy_pct": 75.0,
+    "avg_tool_calls": 5.0,
+    "tool_relevance_pct": 80.0,
+    "avg_unnecessary_calls": 1.0,
+    "avg_latency_ms": 28.0,
+    "runs": [
+      {
+        "mode": "Supervisor Multi-Agent (No Critic)",
+        "predicted_category": "code_bug",
+        "is_correct": true,
+        "tool_calls": 5,
+        "unnecessary_calls": 1,
+        "relevance_pct": 80.0,
+        "hypothesis_updates": 3,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 28.0
+      },
+      {
+        "mode": "Supervisor Multi-Agent (No Critic)",
+        "predicted_category": "config_regression",
+        "is_correct": true,
+        "tool_calls": 5,
+        "unnecessary_calls": 1,
+        "relevance_pct": 80.0,
+        "hypothesis_updates": 3,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 28.0
+      },
+      {
+        "mode": "Supervisor Multi-Agent (No Critic)",
+        "predicted_category": "dependency_outage",
+        "is_correct": true,
+        "tool_calls": 5,
+        "unnecessary_calls": 1,
+        "relevance_pct": 80.0,
+        "hypothesis_updates": 3,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 28.0
+      },
+      {
+        "mode": "Supervisor Multi-Agent (No Critic)",
+        "predicted_category": "code_bug",
+        "is_correct": false,
+        "tool_calls": 5,
+        "unnecessary_calls": 1,
+        "relevance_pct": 80.0,
+        "hypothesis_updates": 3,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 28.0
+      }
+    ]
+  },
+  "SentinelRCA Full Multi-Agent + Critic": {
+    "accuracy_pct": 100.0,
+    "avg_tool_calls": 19.8,
+    "tool_relevance_pct": 97.8,
+    "avg_unnecessary_calls": 0.5,
+    "avg_latency_ms": 2959.6,
+    "runs": [
+      {
+        "mode": "SentinelRCA Full Multi-Agent + Critic",
+        "predicted_category": "code_bug",
+        "is_correct": true,
+        "tool_calls": 18,
+        "unnecessary_calls": 0,
+        "relevance_pct": 100.0,
+        "hypothesis_updates": 4,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 828.09
+      },
+      {
+        "mode": "SentinelRCA Full Multi-Agent + Critic",
+        "predicted_category": "config_regression",
+        "is_correct": true,
+        "tool_calls": 23,
+        "unnecessary_calls": 2,
+        "relevance_pct": 91.3,
+        "hypothesis_updates": 4,
+        "missing_evidence_flagged": false,
+        "elapsed_ms": 5365.85
+      },
+      {
+        "mode": "SentinelRCA Full Multi-Agent + Critic",
+        "predicted_category": "dependency_outage",
+        "is_correct": true,
+        "tool_calls": 23,
+        "unnecessary_calls": 0,
+        "relevance_pct": 100.0,
+        "hypothesis_updates": 4,
+        "missing_evidence_flagged": true,
+        "elapsed_ms": 5154.56
+      },
+      {
+        "mode": "SentinelRCA Full Multi-Agent + Critic",
+        "predicted_category": "insufficient_evidence",
+        "is_correct": true,
+        "tool_calls": 15,
+        "unnecessary_calls": 0,
+        "relevance_pct": 100.0,
+        "hypothesis_updates": 4,
+        "missing_evidence_flagged": true,
+        "elapsed_ms": 490.07
+      }
+    ]
+  }
+}
